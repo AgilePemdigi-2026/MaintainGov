@@ -41,7 +41,22 @@ def main():
         default=0.60
     )
 
+    p.add_argument(
+        '--export-review-evidence',
+        action='store_true',
+        help='Export private review-level evaluation evidence'
+    )
+
     args = p.parse_args()
+
+    if args.export_review_evidence:
+        private_root = (ROOT / 'tmp').resolve()
+
+        if not args.output.resolve().is_relative_to(private_root):
+            p.error('Review evidence must be stored under tmp/')
+
+        if not args.candidate_rules:
+            p.error('Review evidence requires candidate taxonomy')
 
     if not 0 < args.similarity_threshold <= 1:
         p.error('Invalid similarity threshold')
@@ -371,6 +386,121 @@ def main():
     (args.output/'artifact_verification.json').write_text(json.dumps({'verified':True,'expected':expected,'actual':actual},indent=2)+'\n',encoding='utf-8')
     with (args.output/'grouping_comparison.csv').open('w',newline='',encoding='utf-8') as f:
         writer=csv.DictWriter(f,fieldnames=list(before));writer.writeheader();writer.writerows(results)
+    if args.export_review_evidence:
+
+        import re
+
+        def mask_text(text):
+
+            text = re.sub(
+                r'https?://\\S+|www\\.\\S+',
+                '[URL]',
+                text,
+                flags=re.I
+            )
+
+            text = re.sub(
+                r'[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}',
+                '[EMAIL]',
+                text
+            )
+
+            text = re.sub(
+                r'\\d{5,}',
+                '[NUMBER]',
+                text
+            )
+
+            return text
+
+
+        def review_predictions(output):
+
+            membership = {}
+
+            for case in output.cases:
+
+                for ident in case.member_review_ids:
+
+                    ident = str(ident)
+
+                    if ident in membership:
+                        raise RuntimeError(
+                            'Duplicate membership'
+                        )
+
+                    membership[ident] = case.group_key
+
+            return {
+                str(r.review_id): {
+                    'candidate': (
+                        r.disposition == 'candidate_issue'
+                    ),
+                    'category': r.category,
+                    'sentiment': r.sentiment,
+                    'module': r.module,
+                    'feature': r.feature,
+                    'severity': r.severity,
+                    'matched_rules': r.matched_rule_keys,
+                    'cluster': membership.get(
+                        str(r.review_id)
+                    )
+                }
+                for r in output.results
+            }
+
+
+        experiments = {
+            'E0': review_predictions(outputs[0]),
+            'E1': review_predictions(outputs[1])
+        }
+
+        if e2_reference is not None:
+
+            experiments['E2'] = review_predictions(
+                e2_reference
+            )
+
+        method = {
+            'context': 'E2',
+            'lexical': 'E3',
+            'semantic': 'E4'
+        }[args.grouping_mode]
+
+        experiments[method] = review_predictions(
+            candidate_out
+        )
+
+        evidence = []
+
+        for index, row in enumerate(rows, start=1):
+
+            ident = str(index)
+
+            evidence.append({
+                'sample_id': f'{args.app}-{index:05d}',
+                'app': args.app,
+                'review_text': mask_text(
+                    row['teks_ulasan']
+                ),
+                'predictions': {
+                    method: predictions[ident]
+                    for method, predictions
+                    in experiments.items()
+                }
+            })
+
+        (args.output / 'review_evidence.json').write_text(
+            json.dumps(
+                evidence,
+                ensure_ascii=False,
+                indent=2
+            ),
+            encoding='utf-8'
+        )
+
+        print('Private review evidence exported.')
+
     print(json.dumps(report,indent=2))
 
 if __name__ == '__main__':
