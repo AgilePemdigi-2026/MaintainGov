@@ -28,7 +28,24 @@ def main():
     p.add_argument('--app', required=True)
     p.add_argument('--output', type=Path, required=True, help='New directory, outside model artifact storage')
     p.add_argument('--php', default='php')
+    p.add_argument('--candidate-rules', type=Path)
     args = p.parse_args()
+
+    if args.candidate_rules and not args.candidate_rules.is_file():
+        p.error(f'Candidate rules not found: {args.candidate_rules}')
+
+    if not args.dataset.is_file():
+        p.error(f"Dataset not found: {args.dataset.resolve()}")
+
+    if args.dataset.suffix.lower() != ".csv":
+        p.error("Dataset must be a CSV file.")
+
+    if args.dataset.stat().st_size == 0:
+        p.error("Dataset file is empty.")
+
+    if args.dataset.stat().st_size > 10_000_000:
+        p.error("Dataset exceeds the 10 MB upload limit.")
+
     if args.output.exists():
         p.error('Output directory already exists; use a new directory.')
     from uc01 import pipeline
@@ -70,8 +87,128 @@ def main():
     assert {str(i) for c in outputs[0].cases for i in c.member_review_ids} == {str(i) for c in outputs[1].cases for i in c.member_review_ids}
     before, after = results
     reduction = 100*(before['cases']-after['cases'])/before['cases'] if before['cases'] else None
+    taxonomy_candidate = None
+
+    if args.candidate_rules:
+        candidate_rules = json.loads(
+            args.candidate_rules.read_text(encoding='utf-8')
+        )
+
+        candidate_signature = hashlib.sha256(
+            json.dumps(candidate_rules, sort_keys=True).encode()
+        ).hexdigest()[:12]
+
+        original_loader = pipeline.load_resources
+        model, slang, _, _ = original_loader()
+
+        def candidate_loader():
+            return model, slang, candidate_rules, candidate_signature
+
+        try:
+            pipeline.load_resources = candidate_loader
+
+            started = time.perf_counter()
+            candidate_out = pipeline.analyze(request)
+            elapsed = time.perf_counter() - started
+
+        finally:
+            pipeline.load_resources = original_loader
+
+        expected_ids = {
+            str(r.review_id) for r in request.reviews
+        }
+
+        candidate_ids = {
+            str(r.review_id)
+            for r in candidate_out.results
+            if r.disposition == 'candidate_issue'
+        }
+
+        previous_ids = {
+            str(r.review_id)
+            for r in outputs[1].results
+            if r.disposition == 'candidate_issue'
+        }
+
+        members = [
+            str(i)
+            for c in candidate_out.cases
+            for i in c.member_review_ids
+        ]
+
+        assert len(candidate_out.results) == len(rows)
+
+        assert {
+            str(r.review_id)
+            for r in candidate_out.results
+        } == expected_ids
+
+        assert len(members) == len(set(members))
+        assert set(members) == candidate_ids
+
+        assert all(
+            c.frequency == len(c.member_review_ids)
+            for c in candidate_out.cases
+        )
+
+        old_sentiment = {
+            str(r.review_id): r.sentiment
+            for r in outputs[1].results
+        }
+
+        new_sentiment = {
+            str(r.review_id): r.sentiment
+            for r in candidate_out.results
+        }
+
+        assert old_sentiment == new_sentiment
+
+        primary_counts = Counter(
+            r.matched_rule_keys[0]
+            for r in candidate_out.results
+            if r.matched_rule_keys
+        )
+
+        all_match_counts = Counter(
+            key
+            for r in candidate_out.results
+            for key in r.matched_rule_keys
+        )
+
+        taxonomy_candidate = {
+            'experiment': 'E2_expanded_taxonomy',
+            'candidate_rules_sha256': sha(args.candidate_rules),
+            'rule_count': len(candidate_rules['issues']),
+            'reviews': len(rows),
+            'previous_candidate_reviews': len(previous_ids),
+            'candidate_reviews': len(candidate_ids),
+            'newly_identified_reviews': len(candidate_ids - previous_ids),
+            'no_longer_identified_reviews': len(previous_ids - candidate_ids),
+            'identification_rate_percent': round(
+                100 * len(candidate_ids) / len(rows), 4
+            ),
+            'previous_cases': len(outputs[1].cases),
+            'cases': len(candidate_out.cases),
+            'analysis_seconds': round(elapsed, 4),
+            'analysis_version': candidate_out.analysis_version,
+            'primary_rule_counts': dict(primary_counts),
+            'all_rule_match_counts': dict(all_match_counts),
+            'multi_rule_reviews': sum(
+                len(r.matched_rule_keys) > 1
+                for r in candidate_out.results
+            ),
+            'feedback_retention_percent': 100,
+            'sentiment_unchanged': True,
+            'human_correctness_evaluated': False,
+            'production_artifacts_changed': False
+        }
+
     args.output.mkdir(parents=True, exist_ok=False)
     report = {'app':args.app,'dataset_sha256':sha(args.dataset),'baseline_commit':BASE,'revision_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'comparison':results,'case_reduction_percent':reduction,'feedback_retention_percent':100,'non_grouping_inference_unchanged':True,'human_grouping_correctness_evaluated':False,'end_to_end_tested':False,'artifact_sha256':actual,'notes':'Real dataset provenance must be recorded separately. Timing excludes upload, DB and queue. Review retention here is inference coverage, not database verification.'}
+    if taxonomy_candidate is not None:
+        report['taxonomy_candidate_comparison'] = taxonomy_candidate
+        report['non_grouping_inference_unchanged_scope'] = 'E0 versus E1 only'
+
     (args.output/'grouping_metrics.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
     (args.output/'artifact_verification.json').write_text(json.dumps({'verified':True,'expected':expected,'actual':actual},indent=2)+'\n',encoding='utf-8')
     with (args.output/'grouping_comparison.csv').open('w',newline='',encoding='utf-8') as f:

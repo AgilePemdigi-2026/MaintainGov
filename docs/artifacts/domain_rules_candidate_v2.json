@@ -1,0 +1,339 @@
+{
+  "version": "rules-0.1-draft",
+  "status": "draft_pending_team_review",
+  "slang": {
+    "gk": "tidak",
+    "gak": "tidak",
+    "ga": "tidak",
+    "nggak": "tidak",
+    "lemot": "lambat"
+  },
+  "positive": [
+    "bagus",
+    "mudah",
+    "mantap",
+    "membantu",
+    "lancar",
+    "cepat"
+  ],
+  "negative": [
+    "buruk",
+    "sulit",
+    "susah",
+    "lambat",
+    "error",
+    "gagal",
+    "crash"
+  ],
+  "negations": [
+    "tidak",
+    "bukan",
+    "belum",
+    "jangan"
+  ],
+  "issues": [
+    {
+      "key": "login_failure",
+      "category": "defect",
+      "module": "autentikasi",
+      "feature": "login",
+      "severity": "high",
+      "title": "Pengguna tidak dapat login",
+      "phrases": [
+        "gagal login",
+        "gagal masuk",
+        "gagal masuk akun",
+        "masuk bermasalah",
+        "masuk tidak berhasil",
+        "tidak bisa login",
+        "tidak bisa masuk",
+        "tidak bisa masuk akun",
+        "tidak bisa masuk ke akun",
+        "tidak dapat login",
+        "tidak dapat masuk"
+      ],
+      "recommendation": "Periksa alur autentikasi dan reproduksi kegagalan login menggunakan akun uji."
+    },
+    {
+      "key": "application_crash",
+      "category": "defect",
+      "module": "aplikasi",
+      "feature": "stabilitas",
+      "severity": "high",
+      "title": "Aplikasi berhenti saat digunakan",
+      "phrases": [
+        "aplikasi berhenti sendiri",
+        "aplikasi crash",
+        "aplikasi force close",
+        "aplikasi keluar sendiri",
+        "aplikasi tidak bisa dibuka",
+        "force close",
+        "keluar sendiri",
+        "layar hitam terus",
+        "layar putih terus"
+      ],
+      "recommendation": "Reproduksi langkah sebelum aplikasi berhenti dan periksa log error pada versi terkait."
+    },
+    {
+      "key": "slow_application",
+      "category": "performance",
+      "module": "aplikasi",
+      "feature": "respons aplikasi",
+      "severity": "medium",
+      "title": "Respons aplikasi lambat",
+      "phrases": [
+        "aplikasi freeze",
+        "aplikasi lambat",
+        "aplikasi macet",
+        "aplikasi sangat berat",
+        "lambat",
+        "loading lama",
+        "memuat terlalu lama",
+        "memuat terus",
+        "memuat tidak selesai",
+        "proses sangat lama"
+      ],
+      "recommendation": "Ukur waktu respons pada langkah yang dikeluhkan sebelum menentukan optimasi."
+    },
+    {
+      "key": "small_text",
+      "category": "usability",
+      "module": "antarmuka",
+      "feature": "keterbacaan",
+      "severity": "low",
+      "title": "Tulisan sulit dibaca",
+      "phrases": [
+        "tulisan terlalu kecil",
+        "huruf terlalu kecil"
+      ],
+      "recommendation": "Tinjau ukuran teks dan uji keterbacaan pada ukuran layar yang relevan."
+    },
+    {
+      "key": "feature_request",
+      "category": "request",
+      "module": "belum_diketahui",
+      "feature": "perlu klarifikasi",
+      "severity": "low",
+      "title": "Permintaan penambahan fitur",
+      "phrases": [
+        "berharap ada fitur",
+        "harap tambahkan",
+        "mohon tambah",
+        "mohon tambahkan",
+        "sebaiknya ditambahkan",
+        "tambah fitur",
+        "tambahkan fitur",
+        "tolong ditambahkan",
+        "tolong tambah fitur",
+        "tolong tambahkan"
+      ],
+      "recommendation": "Klarifikasi kebutuhan dan pisahkan permintaan yang berbeda sebelum validasi case."
+    },
+    {
+      "key": "upload_issue",
+      "title": "Kendala unggah dokumen",
+      "category": "bug",
+      "severity": "medium",
+      "module": "document",
+      "feature": "upload",
+      "recommendation": "Periksa validasi file dan proses upload.",
+      "phrases": [
+        "dokumen gagal diunggah",
+        "file gagal diunggah",
+        "foto gagal diunggah",
+        "gagal mengunggah",
+        "gagal unggah",
+        "tidak bisa unggah"
+      ]
+    },
+    {
+      "key": "otp_issue",
+      "title": "Kendala verifikasi OTP",
+      "category": "bug",
+      "severity": "high",
+      "module": "auth",
+      "feature": "otp",
+      "recommendation": "Periksa pengiriman dan validasi kode OTP.",
+      "phrases": [
+        "gagal verifikasi otp",
+        "kode otp salah",
+        "kode verifikasi tidak masuk",
+        "kode verifikasi tidak terkirim",
+        "otp tidak diterima",
+        "otp tidak masuk",
+        "otp tidak terkirim"
+      ]
+    },
+    {
+      "key": "registration_issue",
+      "title": "Kendala pendaftaran akun",
+      "category": "bug",
+      "severity": "high",
+      "module": "auth",
+      "feature": "registration",
+      "recommendation": "Periksa validasi dan pembuatan akun.",
+      "phrases": [
+        "gagal daftar akun",
+        "gagal registrasi",
+        "pendaftaran akun gagal",
+        "tidak bisa daftar",
+        "tidak bisa membuat akun",
+        "tidak bisa registrasi"
+      ]
+    },
+    {
+      "key": "password_issue",
+      "title": "Kendala pemulihan kata sandi",
+      "category": "bug",
+      "severity": "high",
+      "module": "auth",
+      "feature": "password",
+      "recommendation": "Periksa pemulihan dan validasi kredensial.",
+      "phrases": [
+        "gagal ganti password",
+        "gagal mengganti kata sandi",
+        "ganti kata sandi gagal",
+        "password benar tapi ditolak",
+        "tidak bisa ganti password"
+      ]
+    },
+    {
+      "key": "update_issue",
+      "title": "Kendala pembaruan aplikasi",
+      "category": "bug",
+      "severity": "medium",
+      "module": "core",
+      "feature": "update",
+      "recommendation": "Periksa kompatibilitas dan alur pembaruan.",
+      "phrases": [
+        "diminta update terus",
+        "gagal memperbarui aplikasi",
+        "gagal update",
+        "tidak bisa update",
+        "update tidak berhasil"
+      ]
+    },
+    {
+      "key": "connection_issue",
+      "title": "Gangguan konektivitas aplikasi",
+      "category": "bug",
+      "severity": "medium",
+      "module": "network",
+      "feature": "connection",
+      "recommendation": "Periksa konektivitas dan respons server.",
+      "phrases": [
+        "connection timeout",
+        "gagal terhubung",
+        "koneksi gagal",
+        "koneksi terputus",
+        "request timeout",
+        "server eror",
+        "server tidak merespons",
+        "server tidak tersedia",
+        "tidak dapat terhubung"
+      ]
+    },
+    {
+      "key": "download_issue",
+      "title": "Kendala pengunduhan dokumen",
+      "category": "bug",
+      "severity": "medium",
+      "module": "document",
+      "feature": "download",
+      "recommendation": "Periksa proses pengunduhan dan izin akses.",
+      "phrases": [
+        "dokumen gagal diunduh",
+        "file tidak bisa diunduh",
+        "gagal mengunduh",
+        "gagal unduh",
+        "tidak bisa unduh",
+        "tidak dapat mengunduh"
+      ]
+    },
+    {
+      "key": "service_submission_issue",
+      "title": "Kendala pengajuan layanan",
+      "category": "bug",
+      "severity": "high",
+      "module": "public_service",
+      "feature": "submission",
+      "recommendation": "Periksa validasi formulir dan pengiriman data.",
+      "phrases": [
+        "formulir tidak bisa dikirim",
+        "gagal kirim laporan",
+        "gagal mengajukan",
+        "gagal submit",
+        "laporan gagal dikirim",
+        "tidak bisa kirim laporan",
+        "tidak bisa mengajukan",
+        "tidak bisa submit"
+      ]
+    },
+    {
+      "key": "service_tracking_issue",
+      "title": "Kendala pelacakan status layanan",
+      "category": "bug",
+      "severity": "medium",
+      "module": "public_service",
+      "feature": "tracking",
+      "recommendation": "Periksa sinkronisasi status pengajuan.",
+      "phrases": [
+        "riwayat pengajuan tidak muncul",
+        "status pengajuan tidak berubah",
+        "status tidak diperbarui",
+        "status tidak muncul",
+        "tidak bisa cek status",
+        "tidak bisa melacak pengajuan"
+      ]
+    },
+    {
+      "key": "notification_issue",
+      "title": "Kendala notifikasi aplikasi",
+      "category": "bug",
+      "severity": "medium",
+      "module": "notification",
+      "feature": "delivery",
+      "recommendation": "Periksa konfigurasi dan pengiriman notifikasi.",
+      "phrases": [
+        "notifikasi terlambat",
+        "notifikasi tidak masuk",
+        "notifikasi tidak muncul",
+        "notifikasi tidak terkirim",
+        "pemberitahuan tidak muncul",
+        "tidak menerima notifikasi"
+      ]
+    },
+    {
+      "key": "location_issue",
+      "title": "Kendala lokasi dan alamat",
+      "category": "bug",
+      "severity": "medium",
+      "module": "location",
+      "feature": "location_detection",
+      "recommendation": "Periksa izin dan akurasi deteksi lokasi.",
+      "phrases": [
+        "alamat tidak ditemukan",
+        "global positioning system tidak berfungsi",
+        "lokasi tidak akurat",
+        "lokasi tidak ditemukan",
+        "lokasi tidak terdeteksi",
+        "tidak bisa memilih lokasi"
+      ]
+    },
+    {
+      "key": "usability_issue",
+      "title": "Kendala navigasi antarmuka",
+      "category": "enhancement",
+      "severity": "low",
+      "module": "interface",
+      "feature": "usability",
+      "recommendation": "Evaluasi navigasi dan aksesibilitas aplikasi.",
+      "phrases": [
+        "menu sulit ditemukan",
+        "navigasi membingungkan",
+        "tampilan membingungkan",
+        "tombol sulit ditemukan"
+      ]
+    }
+  ]
+}
