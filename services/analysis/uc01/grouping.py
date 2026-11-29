@@ -226,7 +226,8 @@ def hybrid_lexical_vectors(texts):
 
 def constrained_lexical_labels(
     texts,
-    threshold=0.60
+    threshold=0.60,
+    vectorizer=None
 ):
 
     if not 0 < threshold <= 1:
@@ -235,22 +236,41 @@ def constrained_lexical_labels(
     if len(texts) <= 1:
         return [0] * len(texts)
 
-    matrix = hybrid_lexical_vectors(texts)
+    from scipy.sparse import issparse
+
+    matrix = (
+        vectorizer or hybrid_lexical_vectors
+    )(texts)
+
+    sparse = issparse(matrix)
+
+    if matrix.shape[0] != len(texts):
+        raise ValueError("Invalid vector count")
 
     clusters = []
     labels = [-1] * len(texts)
 
     for i in range(len(texts)):
 
-        if matrix[i].nnz == 0:
+        empty = (
+            matrix[i].nnz == 0
+            if sparse
+            else not np.any(matrix[i])
+        )
+
+        if empty:
 
             labels[i] = len(clusters)
             clusters.append([i])
             continue
 
+        scores = matrix[:i] @ matrix[i].T
+
         similarities = (
-            matrix[:i] @ matrix[i].T
-        ).toarray().ravel()
+            scores.toarray().ravel()
+            if sparse
+            else np.asarray(scores).ravel()
+        )
 
         eligible = []
 
@@ -292,7 +312,8 @@ def constrained_lexical_labels(
 def group_issue_reviews_lexical(
     subset,
     rule_key,
-    threshold=0.60
+    threshold=0.60,
+    vectorizer=None
 ):
 
     buckets = defaultdict(list)
@@ -329,7 +350,8 @@ def group_issue_reviews_lexical(
 
         labels = constrained_lexical_labels(
             texts,
-            threshold=threshold
+            threshold=threshold,
+            vectorizer=vectorizer
         )
 
         mapping = {}
@@ -349,3 +371,84 @@ def group_issue_reviews_lexical(
 
     return result
 
+
+
+# E4 semantic clustering
+
+from functools import lru_cache
+
+SEMANTIC_VERSION = "semantic-1"
+
+
+@lru_cache(maxsize=1)
+def load_semantic_model():
+
+    import os
+    from pathlib import Path
+
+    import torch
+    from sentence_transformers import SentenceTransformer
+
+    model_path = os.environ.get(
+        "UC01_SEMANTIC_MODEL_DIR"
+    )
+
+    if not model_path:
+        raise RuntimeError(
+            "UC01_SEMANTIC_MODEL_DIR is not configured"
+        )
+
+    directory = Path(model_path)
+
+    if not (directory / "model.safetensors").is_file():
+        raise RuntimeError(
+            "Semantic model weights not found"
+        )
+
+    torch.set_num_threads(4)
+
+    return SentenceTransformer(
+        str(directory),
+        device="cpu",
+        local_files_only=True,
+        trust_remote_code=False,
+        model_kwargs={"use_safetensors": True}
+    )
+
+
+def semantic_vectors(texts):
+
+    model = load_semantic_model()
+
+    vectors = np.asarray(
+        model.encode(
+            texts,
+            batch_size=32,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False
+        ),
+        dtype=np.float32
+    )
+
+    if vectors.shape != (len(texts), 384):
+        raise RuntimeError("Unexpected embedding shape")
+
+    if not np.isfinite(vectors).all():
+        raise RuntimeError("Non-finite embeddings")
+
+    return vectors
+
+
+def group_issue_reviews_semantic(
+    subset,
+    rule_key,
+    threshold=0.78
+):
+
+    return group_issue_reviews_lexical(
+        subset,
+        rule_key,
+        threshold=threshold,
+        vectorizer=semantic_vectors
+    )

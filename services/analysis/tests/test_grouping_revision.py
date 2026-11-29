@@ -162,3 +162,71 @@ def test_e3_empty_text_vectors():
     assert len(labels) == 2
     assert labels[0] != labels[1]
 
+
+
+import numpy as np
+
+
+def test_e4_dense_vectors_group_similar_reviews():
+
+    vectors = np.array([
+        [1.0, 0.0],
+        [0.98, 0.199],
+        [0.0, 1.0],
+    ], dtype=np.float32)
+
+    vectors /= np.linalg.norm(
+        vectors, axis=1, keepdims=True
+    )
+
+    labels = constrained_lexical_labels(
+        ["first", "similar", "different"],
+        threshold=0.78,
+        vectorizer=lambda texts: vectors
+    )
+
+    assert labels[0] == labels[1]
+    assert labels[0] != labels[2]
+
+
+def test_e4_dense_vectors_prevent_chaining():
+
+    angles = np.deg2rad([0, 30, 60])
+
+    vectors = np.column_stack([
+        np.cos(angles),
+        np.sin(angles)
+    ])
+
+    labels = constrained_lexical_labels(
+        ["a", "b", "c"],
+        threshold=0.78,
+        vectorizer=lambda texts: vectors
+    )
+
+    assert labels[0] == labels[1]
+    assert labels[0] != labels[2]
+
+
+def test_e4_rejects_wrong_vector_count():
+
+    import pytest
+
+    with pytest.raises(ValueError):
+
+        constrained_lexical_labels(
+            ["a", "b"],
+            threshold=0.78,
+            vectorizer=lambda texts: np.zeros((1, 2))
+        )
+
+
+def test_e4_zero_vectors_remain_separate():
+
+    labels = constrained_lexical_labels(
+        ["a", "b"],
+        threshold=0.78,
+        vectorizer=lambda texts: np.zeros((2, 2))
+    )
+
+    assert labels[0] != labels[1]
