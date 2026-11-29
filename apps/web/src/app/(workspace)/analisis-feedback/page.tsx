@@ -154,7 +154,7 @@ export default function AnalisisFeedbackPage() {
             </div>
 
             <p className="analysis-format-note">
-              Kolom wajib: <strong>reviewId, Review Teks, rating, date</strong>. Format tanggal: YYYY-MM-DD HH:MM:SS.
+              Satu aplikasi per CSV. Kolom wajib: <strong>reviewId, Review Teks, rating, date</strong> atau alias seperti <strong>review_id, content, score, at</strong>. Tanggal: YYYY-MM-DD HH:MM:SS, YYYY-MM-DD, atau ISO 8601 dengan detik.
             </p>
 
             <button className="ws-btn ws-btn--primary" type="submit" disabled={!file || busy || processing}>

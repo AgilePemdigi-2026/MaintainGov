@@ -14,8 +14,8 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.cluster import AgglomerativeClustering
-from sklearn.feature_extraction.text import TfidfVectorizer
+from collections import Counter
+from .grouping import GROUPING_VERSION, group_issue_reviews
 
 from .maintain_gov_preprocess import feature_frame, normalize_text
 from .schemas import AnalysisResponse, AnalyzeRequest, CaseResult, ReviewResult
@@ -81,26 +81,6 @@ def domain_result(text: str, rules: dict) -> dict:
     }
 
 
-def group_issue_reviews(subset: pd.DataFrame, rule_key: str) -> list[int]:
-    """Reproduce notebook's per-rule grouping, including exact-text fallback."""
-    if rule_key == "feature_request":
-        return list(range(len(subset)))
-    if len(subset) == 1:
-        return [0]
-    if len(subset) > 600:
-        return pd.factorize(subset["text_group"], sort=True)[0].tolist()
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=1, max_features=6000)
-    matrix = vectorizer.fit_transform(subset["clean_text"])
-    if (matrix.getnnz(axis=1) == 0).any():
-        return pd.factorize(subset["text_group"], sort=True)[0].tolist()
-    return AgglomerativeClustering(
-        n_clusters=None,
-        distance_threshold=0.45,
-        metric="cosine",
-        linkage="average",
-    ).fit_predict(matrix.toarray()).tolist()
-
-
 def case_priority(severity: str, frequency: int) -> float:
     return round(100 * (0.7 * SEVERITY_VALUE[severity] / 3 + 0.3 * min(frequency / 10, 1)), 2)
 
@@ -149,12 +129,14 @@ def analyze(request: AnalyzeRequest) -> AnalysisResponse:
 
     lookup = {rule["key"]: rule for rule in rules["issues"]}
     cases: list[CaseResult] = []
+    rule_group_counts = Counter(k.split(":cluster_")[0] for k in df["case_group"].dropna().unique())
     for group_key, subset in df[df["case_group"].notna()].groupby("case_group", sort=True):
         rule = lookup[subset["rule_key"].iloc[0]]
+        suffix = f" (Kelompok {int(group_key.rsplit(chr(95), 1)[1]) + 1})" if rule_group_counts[rule["key"]] > 1 else ""
         cases.append(CaseResult(
             group_key=group_key,
             member_review_ids=list(subset["review_id"]),
-            title=rule["title"],
+            title=rule["title"][:200 - len(suffix)] + suffix,
             summary=f"{len(subset)} ulasan cocok dengan aturan {rule['key']}; perlu review konteks.",
             category=rule["category"],
             severity=rule["severity"],
@@ -171,7 +153,7 @@ def analyze(request: AnalyzeRequest) -> AnalysisResponse:
     assert len(member_ids) == int(len(candidates)), "Ada candidate issue belum masuk case"
 
     return AnalysisResponse(
-        analysis_version=f"colab-1.1-{signature}",
+        analysis_version=f"colab-1.2-{GROUPING_VERSION}-{signature}",
         batch_id=request.batch_id,
         rules_status=rules["status"],
         results=results,
