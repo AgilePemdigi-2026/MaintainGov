@@ -127,3 +127,225 @@ def group_issue_reviews(subset: pd.DataFrame, rule_key: str) -> list[int]:
             result[pos] = label
     assert all(label >= 0 for label in result)
     return result
+
+
+# Experimental E3. Existing grouping remains unchanged.
+
+LEXICAL_VERSION = "lexical-1"
+
+EXTRA_CONTEXTS = (
+    ("android", r"\bandroid\b"),
+    ("ios", r"\b(?:ios|iphone|ipad)\b"),
+    ("google", r"\bgoogle\b"),
+    ("email", r"\b(?:email|e mail)\b"),
+    ("phone", r"\b(?:nomor hp|nomor telepon)\b"),
+    ("profile", r"\bprofil\b"),
+    ("history", r"\briwayat\b"),
+    ("homepage", r"\b(?:beranda|halaman utama)\b"),
+    ("dark_mode", r"\b(?:mode gelap|tema gelap|dark mode)\b"),
+    ("light_mode", r"\b(?:mode terang|tema terang|light mode)\b"),
+)
+
+
+def lexical_context(text, rule_key):
+
+    text = canonical(text).casefold()
+
+    base = context_key(text, rule_key)
+
+    extra = tuple(
+        name
+        for name, pattern in EXTRA_CONTEXTS
+        if re.search(pattern, text)
+    )
+
+    return tuple(sorted(set(base + extra)))
+
+
+def hybrid_lexical_vectors(texts):
+
+    from scipy.sparse import hstack, csr_matrix
+    from sklearn.preprocessing import normalize
+
+    configurations = [
+        (
+            0.60,
+            TfidfVectorizer(
+                analyzer="word",
+                ngram_range=(1, 2),
+                token_pattern=r"(?u)\b\w+\b",
+                sublinear_tf=True,
+                max_features=12000,
+                dtype=np.float32,
+            )
+        ),
+        (
+            0.40,
+            TfidfVectorizer(
+                analyzer="char_wb",
+                ngram_range=(3, 5),
+                sublinear_tf=True,
+                max_features=20000,
+                dtype=np.float32,
+            )
+        ),
+    ]
+
+    matrices = []
+
+    for weight, vectorizer in configurations:
+
+        try:
+            matrix = vectorizer.fit_transform(texts)
+
+        except ValueError as exc:
+
+            if "empty vocabulary" not in str(exc):
+                raise
+
+            continue
+
+        matrices.append(
+            matrix.multiply(np.sqrt(weight))
+        )
+
+    if not matrices:
+
+        return csr_matrix(
+            (len(texts), 1),
+            dtype=np.float32
+        )
+
+    combined = hstack(
+        matrices,
+        format="csr"
+    )
+
+    return normalize(combined, norm="l2")
+
+
+def constrained_lexical_labels(
+    texts,
+    threshold=0.60
+):
+
+    if not 0 < threshold <= 1:
+        raise ValueError("Invalid similarity threshold")
+
+    if len(texts) <= 1:
+        return [0] * len(texts)
+
+    matrix = hybrid_lexical_vectors(texts)
+
+    clusters = []
+    labels = [-1] * len(texts)
+
+    for i in range(len(texts)):
+
+        if matrix[i].nnz == 0:
+
+            labels[i] = len(clusters)
+            clusters.append([i])
+            continue
+
+        similarities = (
+            matrix[:i] @ matrix[i].T
+        ).toarray().ravel()
+
+        eligible = []
+
+        for label, members in enumerate(clusters):
+
+            scores = similarities[members]
+
+            # No chaining through only one similar member.
+            if float(scores.min()) >= threshold:
+
+                eligible.append((
+                    float(scores.mean()),
+                    label
+                ))
+
+        if eligible:
+
+            _, label = max(
+                eligible,
+                key=lambda item: (
+                    item[0],
+                    -item[1]
+                )
+            )
+
+            clusters[label].append(i)
+            labels[i] = label
+
+        else:
+
+            labels[i] = len(clusters)
+            clusters.append([i])
+
+    assert all(label >= 0 for label in labels)
+
+    return labels
+
+
+def group_issue_reviews_lexical(
+    subset,
+    rule_key,
+    threshold=0.60
+):
+
+    buckets = defaultdict(list)
+
+    for pos, (_, row) in enumerate(subset.iterrows()):
+
+        text = canonical(row["clean_text"])
+
+        matches = tuple(sorted(
+            row.get(
+                "matched_rule_keys",
+                [rule_key]
+            )
+        ))
+
+        context = lexical_context(text, rule_key)
+
+        buckets[(matches, context)].append(
+            (pos, text)
+        )
+
+    result = [-1] * len(subset)
+
+    next_label = 0
+
+    for key in sorted(buckets):
+
+        by_text = defaultdict(list)
+
+        for pos, text in buckets[key]:
+            by_text[text].append(pos)
+
+        texts = sorted(by_text)
+
+        labels = constrained_lexical_labels(
+            texts,
+            threshold=threshold
+        )
+
+        mapping = {}
+
+        for text, label in zip(texts, labels):
+
+            if label not in mapping:
+
+                mapping[label] = next_label
+                next_label += 1
+
+            for pos in by_text[text]:
+
+                result[pos] = mapping[label]
+
+    assert all(label >= 0 for label in result)
+
+    return result
+

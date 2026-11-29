@@ -29,7 +29,25 @@ def main():
     p.add_argument('--output', type=Path, required=True, help='New directory, outside model artifact storage')
     p.add_argument('--php', default='php')
     p.add_argument('--candidate-rules', type=Path)
+    p.add_argument(
+        '--grouping-mode',
+        choices=['context', 'lexical'],
+        default='context'
+    )
+
+    p.add_argument(
+        '--similarity-threshold',
+        type=float,
+        default=0.60
+    )
+
     args = p.parse_args()
+
+    if not 0 < args.similarity_threshold <= 1:
+        p.error('Invalid similarity threshold')
+
+    if args.grouping_mode == 'lexical' and not args.candidate_rules:
+        p.error('Lexical experiment requires candidate rules')
 
     if args.candidate_rules and not args.candidate_rules.is_file():
         p.error(f'Candidate rules not found: {args.candidate_rules}')
@@ -99,7 +117,12 @@ def main():
         ).hexdigest()[:12]
 
         original_loader = pipeline.load_resources
+        original_grouping = pipeline.group_issue_reviews
+        original_grouping_version = pipeline.GROUPING_VERSION
+
         model, slang, _, _ = original_loader()
+
+        e2_reference = None
 
         def candidate_loader():
             return model, slang, candidate_rules, candidate_signature
@@ -107,12 +130,40 @@ def main():
         try:
             pipeline.load_resources = candidate_loader
 
+            if args.grouping_mode == 'lexical':
+
+                from uc01.grouping import (
+                    group_issue_reviews_lexical,
+                    LEXICAL_VERSION
+                )
+
+                e2_reference = pipeline.analyze(request)
+
+                pipeline.group_issue_reviews = (
+                    lambda subset, rule_key:
+                    group_issue_reviews_lexical(
+                        subset,
+                        rule_key,
+                        threshold=args.similarity_threshold
+                    )
+                )
+
+                pipeline.GROUPING_VERSION = (
+                    LEXICAL_VERSION
+                    + '-t'
+                    + format(args.similarity_threshold, '.4f').rstrip('0').rstrip('.')
+                )
+
             started = time.perf_counter()
             candidate_out = pipeline.analyze(request)
             elapsed = time.perf_counter() - started
 
         finally:
             pipeline.load_resources = original_loader
+
+            pipeline.group_issue_reviews = original_grouping
+
+            pipeline.GROUPING_VERSION = original_grouping_version
 
         expected_ids = {
             str(r.review_id) for r in request.reviews
@@ -202,6 +253,42 @@ def main():
             'human_correctness_evaluated': False,
             'production_artifacts_changed': False
         }
+
+        if e2_reference is not None:
+
+            assert stable(e2_reference) == stable(candidate_out), (
+                'E2/E3 classification unexpectedly changed'
+            )
+
+            def detailed_inference(output):
+
+                return {
+                    str(r.review_id): (
+                        r.disposition,
+                        r.needs_manual_review,
+                        tuple(r.matched_rule_keys)
+                    )
+                    for r in output.results
+                }
+
+            assert detailed_inference(e2_reference) == detailed_inference(candidate_out)
+
+            before_cases = len(e2_reference.cases)
+
+            after_cases = len(candidate_out.cases)
+
+            taxonomy_candidate.update({
+                'experiment': 'E3_constrained_lexical',
+                'grouping_mode': 'lexical',
+                'similarity_threshold': args.similarity_threshold,
+                'e2_reference_cases': before_cases,
+                'e3_cases': after_cases,
+                'e2_e3_case_reduction_percent': (
+                    100 * (before_cases - after_cases) / before_cases
+                    if before_cases else None
+                ),
+                'e2_e3_classification_unchanged': True
+            })
 
     args.output.mkdir(parents=True, exist_ok=False)
     report = {'app':args.app,'dataset_sha256':sha(args.dataset),'baseline_commit':BASE,'revision_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), 'comparison':results,'case_reduction_percent':reduction,'feedback_retention_percent':100,'non_grouping_inference_unchanged':True,'human_grouping_correctness_evaluated':False,'end_to_end_tested':False,'artifact_sha256':actual,'notes':'Real dataset provenance must be recorded separately. Timing excludes upload, DB and queue. Review retention here is inference coverage, not database verification.'}

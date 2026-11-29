@@ -44,3 +44,121 @@ def test_permutation_invariance():
 
 def test_empty_vocabulary():
     assert lexical_labels(["!", "?"]) == [0, 1]
+
+
+from uc01.grouping import (
+    group_issue_reviews_lexical,
+    constrained_lexical_labels,
+    hybrid_lexical_vectors,
+)
+
+
+def lexical_group(texts, rule="login_failure"):
+
+    frame = pd.DataFrame({
+        "clean_text": texts,
+        "matched_rule_keys": [
+            [rule] for _ in texts
+        ],
+    })
+
+    return group_issue_reviews_lexical(
+        frame,
+        rule
+    )
+
+
+def test_e3_preserves_exact_duplicates():
+
+    labels = lexical_group([
+        "login gagal",
+        "login gagal",
+        "login gagal",
+    ])
+
+    assert labels == [0, 0, 0]
+
+
+def test_e3_keeps_distinct_platforms_separate():
+
+    labels = lexical_group([
+        "login gagal android",
+        "login gagal ios",
+    ])
+
+    assert labels[0] != labels[1]
+
+
+def test_e3_keeps_distinct_features_separate():
+
+    labels = lexical_group(
+        [
+            "mohon tambah mode gelap",
+            "mohon tambah mode terang",
+        ],
+        rule="feature_request"
+    )
+
+    assert labels[0] != labels[1]
+
+
+def test_e3_permutation_invariance():
+
+    texts = [
+        "login gagal android",
+        "login gagal android",
+        "login gagal ios",
+        "otp login gagal",
+    ]
+
+    forward = lexical_group(texts)
+
+    backward = lexical_group(
+        list(reversed(texts))
+    )
+
+    assert forward == list(reversed(backward))
+
+
+def test_e3_complete_link_constraint():
+
+    texts = [
+        "gagal upload dokumen",
+        "gagal upload dokumen foto",
+        "foto tidak bisa diunggah",
+        "gagal upload dokumen berulang",
+    ]
+
+    threshold = 0.60
+
+    labels = constrained_lexical_labels(
+        texts,
+        threshold=threshold
+    )
+
+    vectors = hybrid_lexical_vectors(texts)
+
+    similarity = (
+        vectors @ vectors.T
+    ).toarray()
+
+    for i in range(len(texts)):
+
+        for j in range(i):
+
+            if labels[i] == labels[j]:
+
+                assert similarity[i, j] >= (
+                    threshold - 1e-6
+                )
+
+
+def test_e3_empty_text_vectors():
+
+    labels = constrained_lexical_labels(
+        ["", " "]
+    )
+
+    assert len(labels) == 2
+    assert labels[0] != labels[1]
+
