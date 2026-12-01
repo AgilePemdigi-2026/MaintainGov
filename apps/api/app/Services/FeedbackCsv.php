@@ -31,6 +31,11 @@ class FeedbackCsv
 
     public function parse(string $path): array
     {
+        return $this->parseWithMetadata($path)['rows'];
+    }
+
+    public function parseWithMetadata(string $path): array
+    {
         $raw = file_get_contents($path);
         $fail = fn (string $message) => throw ValidationException::withMessages(['file' => 'Struktur CSV tidak sesuai. '.$message]);
         if (! $raw || ! mb_check_encoding($raw, 'UTF-8')) {
@@ -57,7 +62,7 @@ class FeedbackCsv
             $seen = [];
             $appValues = [];
             // One app per file. Optional metadata is checked if present; legacy
-            // CSVs remain valid. App identity is not added to the database.
+            // CSVs remain valid. Application metadata is returned separately.
             $appColumns = array_intersect($header, ['app_id', 'app_name', 'package_name']);
             while (($values = fgetcsv($stream, null, ',', '"', '')) !== false) {
                 if ($values === [null]) {
@@ -92,7 +97,10 @@ class FeedbackCsv
             if (! $rows) {
                 $fail('CSV tidak berisi ulasan.');
             }
-            return $rows;
+            return [
+                'rows' => $rows,
+                'metadata' => $appValues,
+            ];
         } finally {
             fclose($stream);
         }
