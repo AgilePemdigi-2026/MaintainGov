@@ -332,7 +332,6 @@ export default function MaintenanceBacklogDetailPage() {
             <dl className="ws-card__body ws-info">
               <InfoRow label="ID tiket">{backlogCode(backlog.backlog_id)}</InfoRow>
               <InfoRow label="Status"><BacklogStatusPill status={backlog.status} /></InfoRow>
-              <InfoRow label="Assignee">{backlog.assigned_to?.nama ?? "Belum ditugaskan"}</InfoRow>
               <InfoRow label="Dibuat">{formatDateTime(backlog.created_at)}</InfoRow>
               <InfoRow label="Terakhir diubah">{formatDateTime(backlog.updated_at)}</InfoRow>
             </dl>

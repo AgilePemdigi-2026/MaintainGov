@@ -202,22 +202,13 @@ function IssueDetail() {
           </section>
         </div>
         <aside className="ws-stack">
-          <section className="ws-card" aria-label="Penugasan">
-            <div className="ws-card__head"><h2 className="ws-card__title">Penugasan</h2></div>
-            <div className="ws-card__body">
-              <dl className="ws-info">
-                <InfoRow label="Assignee">{issue.assigned_to?.nama ?? "Belum ditugaskan"}</InfoRow>
-                <InfoRow label="Ditugaskan pada">{formatDateTime(issue.assigned_at)}</InfoRow>
-              </dl>
-            </div>
-          </section>
           <section className="ws-card" aria-label="Catatan alur">
             <div className="ws-card__head"><h2 className="ws-card__title">Catatan alur</h2></div>
             <div className="ws-card__body">
               <ul>
-                <li>Kerjakan issue mengubah status menjadi Sedang Dikerjakan dan menugaskan Anda sebagai assignee.</li>
+                <li>Kerjakan issue mengubah status menjadi Sedang Dikerjakan dan mencatat Anda sebagai pengerja issue.</li>
                 <li>Ajukan pull request hanya aktif saat status Ready for pull request setelah push terverifikasi.</li>
-                <li>Jika Developer lain mengambil lebih dulu, tombol terkunci dan PIC ditampilkan.</li>
+                <li>Jika Developer lain mengambil lebih dulu, tombol Kerjakan issue terkunci.</li>
               </ul>
             </div>
           </section>
