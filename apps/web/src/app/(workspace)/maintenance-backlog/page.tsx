@@ -2,6 +2,7 @@
 // UC03 (Feature 5a): daftar Maintenance Backlog. Dapat dilihat Tim Maintenance dan Developer.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { RowMenu } from "@/components/workspace/row-menu";
 import { useSession } from "@/components/workspace/session";
 import {
   BacklogStatusPill, EmptyState, ErrorState, PageHeader, Pagination, SeverityBadge, SkeletonRows,
@@ -13,7 +14,7 @@ import type { BacklogStatus, MaintenanceBacklog, Paged } from "@/lib/sprint2/typ
 const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } as const;
 
 export default function MaintenanceBacklogPage() {
-  const { handleError } = useSession();
+  const { user, handleError } = useSession();
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [modul, setModul] = useState("");
@@ -129,7 +130,7 @@ export default function MaintenanceBacklogPage() {
                     <th scope="col">Severity</th>
                     <th scope="col" title="Label usulan dari skor 0–10">Priority</th>
                     <th scope="col">Status</th>
-                    <th scope="col"><span style={SR_ONLY}>Buka</span></th>
+                    <th scope="col"><span style={SR_ONLY}>Aksi</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -151,7 +152,21 @@ export default function MaintenanceBacklogPage() {
                         <span className="ws-table__sub">({Number(item.priority_score).toFixed(1)})</span>
                       </td>
                       <td><BacklogStatusPill status={item.status} /></td>
-                      <td><Link href={`/maintenance-backlog/${item.backlog_id}`} aria-label={`Buka ${backlogCode(item.backlog_id)}`}>›</Link></td>
+                      <td className="ws-table__action">
+                        <RowMenu
+                          label={`Aksi ${backlogCode(item.backlog_id)}`}
+                          items={[
+                            {
+                              label: "Edit",
+                              href: `/maintenance-backlog/${item.backlog_id}?edit=1`,
+                              disabledReason: user.role !== "Tim Maintenance"
+                                ? "Hanya Tim Maintenance"
+                                : item.status !== "Ready for Development" ? "Backlog sudah dikerjakan" : null,
+                            },
+                            { label: "View Details", href: `/maintenance-backlog/${item.backlog_id}` },
+                          ]}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

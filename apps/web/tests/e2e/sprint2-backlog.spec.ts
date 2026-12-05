@@ -188,3 +188,35 @@ test("mobile 375x812 menampilkan heading daftar", async ({ page }) => {
   await page.goto("/maintenance-backlog");
   await expect(heading(page)).toBeVisible();
 });
+
+test("menu titik tiga: Edit membuka mode edit, View Details membuka detail", async ({ page }) => {
+  const items = seed();
+  await mockApi(page, USERS.maintenance, handlerFor(items));
+  await page.goto("/maintenance-backlog");
+
+  await page.getByRole("button", { name: "Aksi BKLG-0008" }).click();
+  const lockedEdit = page.getByRole("menuitem", { name: /Edit/ });
+  await expect(lockedEdit).toHaveAttribute("aria-disabled", "true");
+  await expect(lockedEdit).toContainText("Backlog sudah dikerjakan");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Aksi BKLG-0007" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(page).toHaveURL(/\/maintenance-backlog\/7$/);
+  await expect(page.getByRole("button", { name: "Simpan perubahan" })).toBeVisible();
+
+  await page.goto("/maintenance-backlog");
+  await page.getByRole("button", { name: "Aksi BKLG-0007" }).click();
+  await page.getByRole("menuitem", { name: "View Details" }).click();
+  await expect(page).toHaveURL(/\/maintenance-backlog\/7$/);
+  await expect(page.getByRole("button", { name: "Simpan perubahan" })).toHaveCount(0);
+});
+
+test("menu titik tiga: Developer tidak bisa Edit", async ({ page }) => {
+  await mockApi(page, USERS.developer, handlerFor(seed()));
+  await page.goto("/maintenance-backlog");
+  await page.getByRole("button", { name: "Aksi BKLG-0007" }).click();
+  await expect(page.getByRole("menuitem", { name: /Edit/ })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("menuitem", { name: "View Details" })).toHaveAttribute("href", "/maintenance-backlog/7");
+});
