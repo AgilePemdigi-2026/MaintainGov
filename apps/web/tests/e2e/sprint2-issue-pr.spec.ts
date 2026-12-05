@@ -120,7 +120,8 @@ test("claim 409 shows taken message and locks the button", async ({ page }) => {
   await page.goto("/maintenance-issue/7");
   await page.getByRole("button", { name: "Kerjakan issue" }).click();
   await expect(page.getByText("Issue telah diambil Developer lain")).toBeVisible();
-  await expect(page.getByText(other.nama).first()).toBeVisible();
+  // Nama pengambil sengaja tidak ditampilkan (tampilan assignee dihapus).
+  await expect(page.getByText(other.nama)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Kerjakan issue" })).toBeDisabled();
 });
 

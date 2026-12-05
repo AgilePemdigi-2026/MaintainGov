@@ -256,7 +256,6 @@ function PullRequestReview() {
                 <dl className="ws-info">
                   <InfoRow label="Issue"><Link href={`/maintenance-issue/${pr.issue.backlog_id}`}>{backlogCode(pr.issue.backlog_id)}</Link> · {pr.issue.title}</InfoRow>
                   <InfoRow label="Status issue">{pr.issue.status}</InfoRow>
-                  <InfoRow label="Assignee">{pr.issue.assigned_to?.nama ?? "-"}</InfoRow>
                   {pr.issue.case && (
                     <>
                       <InfoRow label="Case">{caseCode(pr.issue.case.case_id)} · {pr.issue.case.judul_issue}</InfoRow>

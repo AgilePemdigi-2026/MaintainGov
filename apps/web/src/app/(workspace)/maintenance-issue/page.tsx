@@ -87,7 +87,6 @@ function IssueList() {
                     <th scope="col">Severity</th>
                     <th scope="col">Priority</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Assignee</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -99,7 +98,6 @@ function IssueList() {
                       <td><SeverityBadge severity={item.severity} /></td>
                       <td><PriorityBar score={item.priority_score} /></td>
                       <td><BacklogStatusPill status={item.status} /></td>
-                      <td>{item.assigned_to?.nama ?? "-"}</td>
                     </tr>
                   ))}
                 </tbody>
