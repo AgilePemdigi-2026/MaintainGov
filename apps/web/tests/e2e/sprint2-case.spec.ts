@@ -182,3 +182,17 @@ test("mobile viewport renders list heading", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Maintenance Case", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Login gagal setelah update" })).toBeVisible();
 });
+
+test("menu titik tiga di daftar case: View Details dan Riwayat", async ({ page }) => {
+  const state = setup();
+  await mockApi(page, USERS.maintenance, state.handler);
+  await page.goto("/maintenance-case");
+  await page.getByRole("button", { name: "Aksi CASE-0101" }).click();
+  await expect(page.getByRole("menuitem", { name: "View Details" })).toHaveAttribute("href", "/maintenance-case/101");
+  await expect(page.getByRole("menuitem", { name: "Riwayat" })).toHaveAttribute("href", "/riwayat/101");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("button", { name: "Aksi CASE-0101" }).click();
+  await page.getByRole("menuitem", { name: "View Details" }).click();
+  await expect(page).toHaveURL(/\/maintenance-case\/101$/);
+});

@@ -2,6 +2,7 @@
 // UC02 (Feature 4a): daftar Maintenance Case untuk divalidasi Tim Maintenance.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { RowMenu } from "@/components/workspace/row-menu";
 import { RoleGate, useSession } from "@/components/workspace/session";
 import {
   CaseStatusPill, EmptyState, ErrorState, PageHeader, Pagination, PriorityBar, SeverityBadge, SkeletonRows,
@@ -110,7 +111,7 @@ function CaseList() {
                     <th scope="col">Severity</th>
                     <th scope="col">Skor prioritas</th>
                     <th scope="col">Status</th>
-                    <th scope="col" aria-label="Buka"></th>
+                    <th scope="col" aria-label="Aksi"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -123,7 +124,15 @@ function CaseList() {
                       <td><SeverityBadge severity={item.severity} /></td>
                       <td><PriorityBar score={item.priority_score} /></td>
                       <td><CaseStatusPill status={item.status_validasi} /></td>
-                      <td><Link href={`/maintenance-case/${item.case_id}`} aria-label={`Buka ${caseCode(item.case_id)}`}>›</Link></td>
+                      <td className="ws-table__action">
+                        <RowMenu
+                          label={`Aksi ${caseCode(item.case_id)}`}
+                          items={[
+                            { label: "View Details", href: `/maintenance-case/${item.case_id}` },
+                            { label: "Riwayat", href: `/riwayat/${item.case_id}` },
+                          ]}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
