@@ -119,4 +119,22 @@ class SchemaSprint1Test extends TestCase
             'teks_ulasan' => 'rating invalid',
         ]);
     }
+
+    public function test_case_and_accent_distinct_source_review_ids_are_not_merged(): void
+    {
+        $b = $this->buatBatch($this->buatUser());
+
+        foreach (['R1', 'r1', 'e', 'é'] as $sourceId) {
+            DB::table('ulasan')->insert([
+                'batch_id' => $b, 'source_review_id' => $sourceId,
+                'rating' => 3, 'teks_ulasan' => 'uji identitas',
+            ]);
+        }
+
+        $this->assertSame(
+            ['R1', 'r1', 'e', 'é'],
+            DB::table('ulasan')->where('batch_id', $b)
+                ->orderBy('review_id')->pluck('source_review_id')->all()
+        );
+    }
 }

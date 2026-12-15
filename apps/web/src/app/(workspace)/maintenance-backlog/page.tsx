@@ -148,7 +148,7 @@ export default function MaintenanceBacklogPage() {
                       <td><SeverityBadge severity={item.severity} /></td>
                       <td>
                         {priorityLabel(Number(item.priority_score))}{" "}
-                        <span className="ws-table__sub">({Number(item.priority_score).toFixed(1)})</span>
+                        <span className="ws-table__sub">({Number(item.priority_score).toFixed(2)})</span>
                       </td>
                       <td><BacklogStatusPill status={item.status} /></td>
                       <td><Link href={`/maintenance-backlog/${item.backlog_id}`} aria-label={`Buka ${backlogCode(item.backlog_id)}`}>›</Link></td>

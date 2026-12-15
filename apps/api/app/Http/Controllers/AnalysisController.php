@@ -6,10 +6,12 @@ use App\Jobs\AnalyzeFeedback;
 use App\Services\ApplicationIdentity;
 use App\Services\BatchFingerprint;
 use App\Services\FeedbackCsv;
+use App\Services\ReviewIdentityLedger;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class AnalysisController extends Controller
 {
@@ -40,13 +42,11 @@ class AnalysisController extends Controller
 
         $file = $request->file('file');
 
-        abort_unless(
-            strtolower(
-                $file->getClientOriginalExtension()
-            ) === 'csv',
-            422,
-            'File harus berekstensi CSV.'
-        );
+        if (strtolower($file->getClientOriginalExtension()) !== 'csv') {
+            throw ValidationException::withMessages([
+                'file' => 'File harus berekstensi CSV.',
+            ]);
+        }
 
         $parsed = $csv->parseWithMetadata(
             $file->getRealPath()
@@ -188,6 +188,10 @@ class AnalysisController extends Controller
             ], 'batch_id');
 
             foreach (array_chunk($rows, 100) as $chunk) {
+                if ($appKey !== null) {
+                    $chunk = ReviewIdentityLedger::attach($userId, $appKey, $chunk);
+                }
+
                 DB::table('ulasan')->insert(
                     array_map(
                         fn ($row) =>
@@ -197,7 +201,7 @@ class AnalysisController extends Controller
                 );
             }
 
-            AnalyzeFeedback::dispatch($id, 1);
+            $this->dispatchAnalysis($id, 1);
 
             return $id;
         });
@@ -210,6 +214,28 @@ class AnalysisController extends Controller
         return response()->json([
             'data' => $this->snapshot($batch),
         ], 202);
+    }
+
+    private function dispatchAnalysis(int $id, int $attempt): void
+    {
+        $queue = config('queue.default');
+        $driver = config("queue.connections.{$queue}.driver");
+        $queueConnection = config("queue.connections.{$queue}.connection")
+            ?: DB::getDefaultConnection();
+
+        // The existing synchronous path and a database queue on the same
+        // connection participate in the transaction. Other transports must
+        // not expose a job until the batch and its reviews are committed.
+        if (
+            $driver === 'sync'
+            || ($driver === 'database' && $queueConnection === DB::getDefaultConnection())
+        ) {
+            AnalyzeFeedback::dispatch($id, $attempt)->beforeCommit();
+
+            return;
+        }
+
+        AnalyzeFeedback::dispatch($id, $attempt)->afterCommit();
     }
 
     private function owned(Request $request, int $id): object
@@ -303,7 +329,7 @@ class AnalysisController extends Controller
                 'status_analisis' => 'Diproses', 'started_at' => null, 'completed_at' => null,
                 'error_message' => null, 'attempt' => $newAttempt,
             ]);
-            AnalyzeFeedback::dispatch($id, $newAttempt);
+            $this->dispatchAnalysis($id, $newAttempt);
         });
 
         return response()->json(['data' => $this->snapshot(DB::table('analysis_batch')->where('batch_id', $id)->first())], 202);

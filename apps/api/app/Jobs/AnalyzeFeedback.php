@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Services\MaintenanceCaseMatching;
+use App\Services\MaintenancePriority;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -71,9 +73,18 @@ class AnalyzeFeedback implements ShouldQueue
                 ->orderBy('review_id')
                 ->get();
 
-            $httpResponse = Http::connectTimeout(5)
-                ->timeout(config('services.analysis.timeout'))
-                ->post(
+            $batch = DB::table('analysis_batch')->where('batch_id', $this->batchId)->firstOrFail();
+            $http = Http::connectTimeout(5)->timeout(config('services.analysis.timeout'));
+            // Cache partition comes from trusted persisted batch ownership, not
+            // an arbitrary browser header. Legacy/unidentified batches bypass it.
+            $appSecret = (string) config('app.key');
+            if ($batch->app_key !== null && $appSecret !== '') {
+                $scope = hash_hmac('sha256', json_encode([
+                    'inference-scope-v1', (int) $batch->user_id, $batch->app_key,
+                ], JSON_THROW_ON_ERROR), $appSecret);
+                $http = $http->withHeaders(['X-MG-Inference-Scope' => $scope]);
+            }
+            $httpResponse = $http->post(
                     rtrim(config('services.analysis.url'), '/').'/internal/v1/analyze',
                     [
                         'schema_version' => '1.0',
@@ -181,6 +192,16 @@ class AnalyzeFeedback implements ShouldQueue
                         ->where('batch_id', $this->batchId)
                         ->whereIn('review_id', $c['member_review_ids'])
                         ->update(['case_id' => $caseId]);
+
+                    // The FastAPI score is retained in the wire contract for
+                    // legacy compatibility, not as the identified-case policy.
+                    if ($b->app_key !== null && $b->app_key !== '') {
+                        $evidence = (new MaintenanceCaseMatching())->summary((int) $caseId);
+                        if ($evidence['unlinked_observations'] !== 0 || $evidence['observations'] !== count($c['member_review_ids'])) {
+                            throw new \LogicException('Identified case has incomplete evidence provenance.');
+                        }
+                        MaintenancePriority::writePending((int) $caseId, $c['severity'], $evidence['unique_linked_identities']);
+                    }
                 }
 
                 DB::table('analysis_batch')

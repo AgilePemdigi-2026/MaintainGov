@@ -24,6 +24,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/maintenance-cases', [MaintenanceCaseController::class, 'index']);
         Route::get('/maintenance-cases/{id}', [MaintenanceCaseController::class, 'show'])->whereNumber('id');
         Route::post('/maintenance-cases/{id}/validate', [MaintenanceCaseController::class, 'validate'])->whereNumber('id');
+        Route::get('/maintenance-cases/{id}/consolidation', [MaintenanceCaseController::class, 'consolidation'])->whereNumber('id');
+        Route::get('/maintenance-cases/{id}/match-candidates', [MaintenanceCaseController::class, 'matchCandidates'])->whereNumber('id');
+        Route::post('/maintenance-cases/{id}/consolidate', [MaintenanceCaseController::class, 'consolidate'])->whereNumber('id');
+        Route::post('/maintenance-cases/{id}/recurrence', [MaintenanceCaseController::class, 'confirmRecurrence'])->whereNumber('id');
     });
 
     // UC03: backlog hasil validasi case. Kedua role boleh membaca (ARCHITECTURE.md

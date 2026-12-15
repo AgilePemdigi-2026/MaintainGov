@@ -256,4 +256,19 @@ class AnalysisFlowTest extends TestCase
             ->post('/api/v1/analysis-batches', ['file' => $file], ['Accept' => 'application/json'])
             ->assertStatus(202);
     }
+
+    public function test_non_csv_extension_returns_structured_file_error(): void
+    {
+        Http::fake();
+        $file = UploadedFile::fake()->createWithContent(
+            'reviews.txt',
+            "reviewId,Review Teks,rating,date\nr-1,login,1,2026-10-19 08:00:00\n"
+        );
+
+        $this->actingAs($this->user())
+            ->post('/api/v1/analysis-batches', ['file' => $file], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->assertDatabaseCount('analysis_batch', 0);
+        Http::assertNothingSent();
+    }
 }

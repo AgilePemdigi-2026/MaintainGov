@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\MaintenanceCaseMatching;
 use App\Services\PullRequest\PullRequestReviewService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -32,8 +33,9 @@ class MaintenanceCaseController extends Controller
             ? $request->string('status')->toString()
             : 'Pending';
 
-        $query = DB::table('maintenance_case')->orderBy('case_id')
-            ->where('status_validasi', $status);
+        $query = DB::table('maintenance_case')->orderByDesc('priority_score')->orderBy('case_id')
+            ->where('status_validasi', $status)
+            ->whereNotIn('case_id', DB::table('maintenance_case_link')->select('source_case_id'));
         $page = $query->paginate($request->integer('per_page', 25));
 
         return response()->json([
@@ -45,7 +47,7 @@ class MaintenanceCaseController extends Controller
         ]);
     }
 
-    public function show(Request $request, int $id): JsonResponse
+    public function show(Request $request, int $id, MaintenanceCaseMatching $matching): JsonResponse
     {
         $case = DB::table('maintenance_case')->where('case_id', $id)->first();
         if ($case === null) {
@@ -53,7 +55,7 @@ class MaintenanceCaseController extends Controller
                 'success' => false, 'message' => 'Case tidak ditemukan.', 'data' => null,
             ], 404);
         }
-        $reviews = DB::table('ulasan')->where('case_id', $id)->orderBy('review_id')->get()
+        $reviews = DB::table('ulasan')->whereIn('case_id', $matching->caseIds($id))->orderBy('review_id')->get()
             ->map(function ($r) {
                 $r->analysis_result = json_decode($r->analysis_result ?? 'null', true);
 
@@ -62,7 +64,7 @@ class MaintenanceCaseController extends Controller
 
         return response()->json([
             'success' => true, 'message' => 'Detail maintenance case.',
-            'data' => ['case' => $case, 'reviews' => $reviews],
+            'data' => ['case' => $case, 'reviews' => $reviews, 'consolidation' => $matching->summary($id)],
         ]);
     }
 
@@ -77,6 +79,41 @@ class MaintenanceCaseController extends Controller
             'message' => 'Riwayat maintenance case.',
             'data' => $history->historyForCase($caseId),
         ]);
+    }
+
+    public function consolidation(int $id, MaintenanceCaseMatching $matching): JsonResponse
+    {
+        abort_unless(DB::table('maintenance_case')->where('case_id', $id)->exists(), 404);
+        return response()->json(['success' => true, 'data' => $matching->summary($id)]);
+    }
+
+    public function matchCandidates(Request $request, int $id, MaintenanceCaseMatching $matching): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => $matching->candidates($id, (int) $request->user()->user_id)]);
+    }
+
+    public function consolidate(Request $request, int $id, MaintenanceCaseMatching $matching): JsonResponse
+    {
+        $request->validate([
+            'target_case_id' => 'required|integer|min:1',
+            'confirmed' => 'required|accepted',
+            'evidence_token' => 'required|string|regex:/^[a-f0-9]{64}$/',
+        ]);
+        return response()->json(['success' => true, 'data' => $matching->confirm(
+            $id, $request->integer('target_case_id'), (int) $request->user()->user_id, (string) $request->input('evidence_token')
+        )]);
+    }
+
+    public function confirmRecurrence(Request $request, int $id, MaintenanceCaseMatching $matching): JsonResponse
+    {
+        $request->validate([
+            'target_case_id' => 'required|integer|min:1',
+            'confirmed' => 'required|accepted',
+            'evidence_token' => 'required|string|regex:/^[a-f0-9]{64}$/',
+        ]);
+        return response()->json(['success' => true, 'data' => $matching->confirmRecurrence(
+            $id, $request->integer('target_case_id'), (int) $request->user()->user_id, (string) $request->input('evidence_token')
+        )]);
     }
 
     public function validate(Request $request, int $id): JsonResponse
@@ -102,10 +139,16 @@ class MaintenanceCaseController extends Controller
                 if ($case === null) {
                     return ['not_found', null];
                 }
+                if (DB::table('maintenance_case_link')->where('source_case_id', $id)->exists()) {
+                    return ['conflict', 'Terkonsolidasi'];
+                }
                 if ($case->status_validasi !== 'Pending') {
                     return ['conflict', $case->status_validasi];
                 }
 
+                if ($decision === 'Ya' && (new MaintenanceCaseMatching())->historicalReplayTarget($id) !== null) {
+                    return ['historical_replay', null];
+                }
                 $status = $decision === 'Ya' ? 'Valid' : 'Tidak Valid';
                 $validatedNow = now();
                 DB::table('maintenance_case')->where('case_id', $id)->update([
@@ -147,6 +190,11 @@ class MaintenanceCaseController extends Controller
             return response()->json([
                 'success' => false, 'message' => 'Case tidak ditemukan.', 'data' => null,
             ], 404);
+        }
+        if ($outcome === 'historical_replay') {
+            return response()->json([
+                'success' => false, 'message' => 'Seluruh versi evidence sudah tercatat pada kasus selesai. Tidak dapat membentuk backlog baru.', 'data' => null,
+            ], 409);
         }
         if ($outcome === 'conflict') {
             return response()->json([

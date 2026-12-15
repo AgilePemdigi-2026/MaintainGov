@@ -8,6 +8,7 @@ export class ApiError extends Error {
     message: string,
     /** Stable machine-readable code from the API envelope, e.g. GITHUB_UNAUTHORIZED. */
     public code?: string,
+    public validationErrors?: Record<string, string[]>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -78,6 +79,7 @@ export async function apiFetch<T>(
       response.status,
       details || errorBody.message || "Permintaan gagal. Silakan coba kembali.",
       errorBody.error?.code,
+      errorBody.errors,
     );
   }
 
