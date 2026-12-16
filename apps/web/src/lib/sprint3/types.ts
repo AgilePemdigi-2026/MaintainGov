@@ -105,7 +105,11 @@ export type TimelineType =
   | "issue_claimed"
   | "push_detected"
   | "pull_request_submitted"
-  | "review_submitted";
+  | "review_submitted"
+  | "pull_request_merged"
+  | "case_consolidated"
+  | "case_recurrence_confirmed"
+  | "priority_override_latest";
 
 export interface TimelineEvent {
   type: TimelineType | string;

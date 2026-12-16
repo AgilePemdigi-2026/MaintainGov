@@ -46,6 +46,10 @@ export const TIMELINE_LABEL: Record<TimelineType, string> = {
   push_detected: "Push terdeteksi",
   pull_request_submitted: "Pull Request diajukan",
   review_submitted: "Review diberikan",
+  pull_request_merged: "Pull Request merged",
+  case_consolidated: "Konsolidasi case dikonfirmasi",
+  case_recurrence_confirmed: "Recurrence dikonfirmasi",
+  priority_override_latest: "Penyesuaian prioritas terakhir",
 };
 
 /** Tahap alur maintenance untuk ringkasan Feedback → Case → Backlog → Issue → PR → Review. */

@@ -420,7 +420,8 @@ class PullRequestReviewService
                     'actor' => $this->mapActor($validator),
                     'detail' => [
                         'backlog_id' => (int) $backlog->backlog_id,
-                        'status' => $backlog->status,
+                        'status' => MaintenanceBacklog::STATUS_READY_DEVELOPMENT,
+                        'status_basis' => 'creation_rule',
                     ],
                 ];
 
@@ -436,15 +437,32 @@ class PullRequestReviewService
                     ];
                 }
 
-                if ($backlog->last_push_sha !== null) {
+                $pushes = DB::table('maintenance_push_evidence')->where('backlog_id', $backlog->backlog_id)
+                    ->orderBy('evidence_id')->get();
+                foreach ($pushes as $push) {
+                    $events[] = [
+                        'type' => 'push_detected',
+                        'occurred_at' => $this->iso($push->occurred_at),
+                        'actor' => null,
+                        'detail' => [
+                            'backlog_id' => (int) $backlog->backlog_id,
+                            'branch' => $push->branch, 'commit' => $push->commit_sha,
+                            'evidence_source' => $push->evidence_source,
+                            'recorded_at' => $this->iso($push->recorded_at),
+                        ],
+                    ];
+                }
+                // Read-only fallback for legacy snapshots or directly imported rows.
+                if ($backlog->last_push_sha !== null && ! $pushes->contains('commit_sha', strtolower($backlog->last_push_sha))) {
                     $events[] = [
                         'type' => 'push_detected',
                         'occurred_at' => $this->iso($backlog->last_push_at),
-                        'actor' => $this->mapActor($backlog->assignee),
+                        'actor' => null,
                         'detail' => [
                             'backlog_id' => (int) $backlog->backlog_id,
                             'branch' => $backlog->source_branch,
                             'commit' => $backlog->last_push_sha,
+                            'evidence_source' => 'legacy_snapshot',
                         ],
                     ];
                 }
@@ -465,6 +483,19 @@ class PullRequestReviewService
                         ],
                     ];
 
+                    if ($pullRequest->lifecycle_state === 'merged' && $pullRequest->merged_at !== null) {
+                        $events[] = [
+                            'type' => 'pull_request_merged',
+                            'occurred_at' => $this->iso($pullRequest->merged_at),
+                            'actor' => null,
+                            'detail' => [
+                                'backlog_id' => (int) $backlog->backlog_id,
+                                'pull_request_id' => (int) $pullRequest->pull_request_id,
+                                'pull_request_number' => $pullRequest->github_pr_number,
+                            ],
+                        ];
+                    }
+
                     foreach ($pullRequest->reviews as $review) {
                         $events[] = [
                             'type' => 'review_submitted',
@@ -481,6 +512,35 @@ class PullRequestReviewService
                     }
                 }
             }
+        }
+
+        // Existing confirmed link records are facts, not inferred root-cause equivalence.
+        foreach (['maintenance_case_link' => 'case_consolidated', 'maintenance_case_recurrence' => 'case_recurrence_confirmed'] as $table => $type) {
+            $links = DB::table($table)->where(function ($q) use ($caseId) {
+                $q->where('source_case_id', $caseId)->orWhere('target_case_id', $caseId);
+            })->orderBy('source_case_id')->get();
+            $actors = Pengguna::query()->whereIn('user_id', $links->pluck('confirmed_by')->unique()->values())->get()->keyBy('user_id');
+            foreach ($links as $link) {
+                $detail = ['source_case_id' => (int) $link->source_case_id, 'target_case_id' => (int) $link->target_case_id];
+                if ($type === 'case_recurrence_confirmed') {
+                    $detail['reference_at'] = $this->iso($link->reference_at);
+                    $detail['new_evidence_count'] = (int) $link->new_evidence_count;
+                }
+                $events[] = ['type' => $type, 'occurred_at' => $this->iso($link->confirmed_at),
+                    'actor' => $this->mapActor($actors->get($link->confirmed_by)), 'detail' => $detail];
+            }
+        }
+        if ($case->priority_override_at !== null) {
+            $events[] = [
+                'type' => 'priority_override_latest',
+                'occurred_at' => $this->iso($case->priority_override_at),
+                'actor' => $this->mapActor($case->priority_override_by === null ? null : Pengguna::query()->find($case->priority_override_by)),
+                'detail' => [
+                    'previous_score' => (float) $case->priority_override_previous_score,
+                    'effective_score' => (float) $case->priority_score,
+                    'analytical_score' => $case->analytical_priority_score === null ? null : (float) $case->analytical_priority_score,
+                ],
+            ];
         }
 
         $decorated = [];

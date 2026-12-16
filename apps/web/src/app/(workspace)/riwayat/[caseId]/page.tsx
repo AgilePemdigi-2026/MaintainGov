@@ -32,13 +32,13 @@ function EventDetail({ event, prNumbers }: { event: TimelineEvent; prNumbers: Ma
       body = <>Keputusan validasi: <strong>{text(d.keputusan) ?? "-"}</strong>.</>;
       break;
     case "backlog_created":
-      body = d.backlog_id ? <>Backlog <strong>{backlogCode(Number(d.backlog_id))}</strong> dibentuk dari case Valid.</> : null;
+      body = d.backlog_id ? <>Backlog <strong>{backlogCode(Number(d.backlog_id))}</strong> dibentuk dari case Valid{text(d.status) && <> · status awal {text(d.status)}</>}.</> : null;
       break;
     case "issue_claimed":
       body = <>Branch kerja <code>{text(d.source_branch) ?? "-"}</code>.</>;
       break;
     case "push_detected":
-      body = <>Commit <code title={text(d.commit) ?? undefined}>{shortSha(text(d.commit))}</code> pada <code>{text(d.branch) ?? "-"}</code> terverifikasi dari GitHub.</>;
+      body = <>Commit <code title={text(d.commit) ?? undefined}>{shortSha(text(d.commit))}</code> pada <code>{text(d.branch) ?? "-"}</code> {d.evidence_source === "legacy_snapshot" ? "(snapshot terakhir yang tersimpan)." : "terverifikasi dari GitHub."}</>;
       break;
     case "pull_request_submitted":
       body = (
@@ -48,6 +48,16 @@ function EventDetail({ event, prNumbers }: { event: TimelineEvent; prNumbers: Ma
           {text(d.pull_request_url) && <> · <a href={String(d.pull_request_url)} target="_blank" rel="noreferrer">GitHub</a></>}
         </>
       );
+      break;
+    case "pull_request_merged":
+      body = <>{prLabel ?? "Pull Request"} telah merged berdasarkan waktu merge tersimpan.</>;
+      break;
+    case "case_consolidated":
+    case "case_recurrence_confirmed":
+      body = <>Case {caseCode(Number(d.source_case_id))} → {caseCode(Number(d.target_case_id))}{event.type === "case_recurrence_confirmed" && <> · evidence baru: {text(d.new_evidence_count)}</>}.</>;
+      break;
+    case "priority_override_latest":
+      body = <>Skor sebelumnya {text(d.previous_score)} → efektif {text(d.effective_score)}{text(d.analytical_score) && <> · analitis {text(d.analytical_score)}</>}.</>;
       break;
     case "review_submitted":
       body = (
@@ -153,6 +163,7 @@ function CaseHistoryView() {
         <section className="ws-card" aria-label="Timeline">
           <div className="ws-card__head"><h2 className="ws-card__title">Timeline</h2></div>
           <div className="ws-card__body">
+            <p className="ws-field__help">Riwayat berdasarkan bukti tersimpan. Snapshot lama dapat tidak lengkap; status sinkronisasi review dan penyesuaian prioritas menunjukkan catatan terakhir, bukan log seluruh transisi.</p>
             {history.timeline.length === 0
               ? <p className="ws-muted">Belum ada aktivitas tercatat.</p>
               : (
@@ -163,7 +174,7 @@ function CaseHistoryView() {
                         <strong>{TIMELINE_LABEL[event.type as TimelineType] ?? event.type}</strong>
                         <time dateTime={event.occurred_at ?? undefined}>{formatDateTime(event.occurred_at)}</time>
                       </div>
-                      <p className="ws-timeline__actor">{event.actor ? `${event.actor.nama} · ${event.actor.role}` : "Sistem (analisis otomatis)"}</p>
+                      <p className="ws-timeline__actor">{event.actor ? `${event.actor.nama} · ${event.actor.role}` : event.type === "case_created" ? "Sistem (analisis otomatis)" : "Sistem / sumber eksternal"}</p>
                       <EventDetail event={event} prNumbers={prNumbers} />
                     </li>
                   ))}

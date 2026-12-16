@@ -292,6 +292,14 @@ class MaintenanceIssueService
                 ? Carbon::parse($pushedAt)
                 : now();
 
+            // Preserve the previously stored observation before replacing its snapshot.
+            // For legacy data this is only the last known SHA, not a reconstructed push log.
+            if ($backlog->last_push_sha !== null) {
+                $this->recordPushEvidence($backlogId, $backlog->source_branch, $backlog->last_push_sha,
+                    $backlog->last_push_at, 'legacy_snapshot');
+            }
+            $this->recordPushEvidence($backlogId, $backlog->source_branch, $sha, $pushAt, 'verified');
+
             $newStatus = match ($backlog->status) {
                 MaintenanceBacklog::STATUS_IN_PROGRESS => MaintenanceBacklog::STATUS_READY_PULL_REQUEST,
                 MaintenanceBacklog::STATUS_READY_MERGE => MaintenanceBacklog::STATUS_READY_PULL_REQUEST,
@@ -309,6 +317,19 @@ class MaintenanceIssueService
         });
 
         return $this->findData($backlogId);
+    }
+
+    /** Called only under the existing backlog row lock. One immutable observation per distinct verified SHA. */
+    private function recordPushEvidence(int $backlogId, ?string $branch, string $sha, mixed $at, string $source): void
+    {
+        $sha = strtolower($sha);
+        if (DB::table('maintenance_push_evidence')->where('backlog_id', $backlogId)->where('commit_sha', $sha)->exists()) {
+            return;
+        }
+        DB::table('maintenance_push_evidence')->insert([
+            'backlog_id' => $backlogId, 'branch' => $branch, 'commit_sha' => $sha,
+            'occurred_at' => $at, 'recorded_at' => now(), 'evidence_source' => $source,
+        ]);
     }
 
     /**
