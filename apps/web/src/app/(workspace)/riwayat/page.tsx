@@ -102,7 +102,6 @@ export default function StatusRiwayatPage() {
                     <th scope="col">Judul</th>
                     <th scope="col">Severity</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Assignee</th>
                     <th scope="col">Diperbarui</th>
                     <th scope="col"><span className="ws-sr-only">Aksi</span></th>
                   </tr>
@@ -114,7 +113,6 @@ export default function StatusRiwayatPage() {
                       <td><span className="ws-table__title">{item.judul}</span><span className="ws-table__sub">{item.modul}</span></td>
                       <td><SeverityBadge severity={item.severity} /></td>
                       <td><BacklogStatusPill status={item.status} /></td>
-                      <td>{item.assigned_to?.nama ?? "-"}</td>
                       <td className="ws-table__id">{formatDateTime(item.updated_at)}</td>
                       <td><Link className="ws-btn ws-btn--outline ws-btn--sm" href={`/riwayat/${item.case_id}`}>Riwayat</Link></td>
                     </tr>

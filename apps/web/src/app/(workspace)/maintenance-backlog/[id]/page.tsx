@@ -116,6 +116,20 @@ export default function MaintenanceBacklogDetailPage() {
     setEditing(true);
   };
 
+  // Dari menu "Edit" di daftar (?edit=1): langsung masuk mode edit bila diizinkan.
+  const autoEditHandled = useRef(false);
+  useEffect(() => {
+    if (autoEditHandled.current || !backlog) return;
+    autoEditHandled.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("edit") !== "1") return;
+    url.searchParams.delete("edit");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    if (canEdit) startEdit();
+    // startEdit hanya membaca backlog yang sudah dimuat; cukup dijalankan sekali.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backlog, canEdit]);
+
   const cancelEdit = () => {
     setEditing(false);
     setForm(null);
@@ -332,7 +346,6 @@ export default function MaintenanceBacklogDetailPage() {
             <dl className="ws-card__body ws-info">
               <InfoRow label="ID tiket">{backlogCode(backlog.backlog_id)}</InfoRow>
               <InfoRow label="Status"><BacklogStatusPill status={backlog.status} /></InfoRow>
-              <InfoRow label="Assignee">{backlog.assigned_to?.nama ?? "Belum ditugaskan"}</InfoRow>
               <InfoRow label="Dibuat">{formatDateTime(backlog.created_at)}</InfoRow>
               <InfoRow label="Terakhir diubah">{formatDateTime(backlog.updated_at)}</InfoRow>
             </dl>

@@ -144,10 +144,6 @@ export default function LoginPage() {
               <path d="m13 6 6 6-6 6" />
             </svg>
           </button>
-
-          <p className="login__signup">
-            Belum punya akun? <a href="#">Daftar</a>
-          </p>
         </form>
       </main>
 

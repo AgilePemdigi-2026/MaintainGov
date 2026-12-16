@@ -338,18 +338,6 @@ body {
   outline-offset: 3px;
 }
 
-.login__signup {
-  margin: 6px 0 0;
-  text-align: center;
-  font-size: 14px;
-  color: var(--lg-muted);
-}
-
-.login__signup a {
-  font-weight: 700;
-  color: var(--lg-ink);
-}
-
 /* Intro saat halaman dibuka */
 .login__intro {
   position: absolute;
