@@ -559,7 +559,7 @@ class PullRequestReviewService
 
             // Another reviewer's decision was synced first; this review stays
             // stored but must not overwrite the newer state.
-            if ($pullRequest->review_state !== 'pending') {
+            if (! $this->isOpen($pullRequest)) {
                 $fresh->forceFill([
                     'sync_status' => 'gagal',
                     'synced_at' => null,
@@ -583,17 +583,9 @@ class PullRequestReviewService
                 : 'changes_requested';
             $pullRequest->save();
 
-            if ($decisionValue === CodeReview::DECISION_REQUEST_CHANGES) {
-                // BR-20 / FR-UC06-14: rework returns the issue to the
-                // Developer's hands.
-                DB::table('maintenance_backlog')
-                    ->where('backlog_id', $pullRequest->backlog_id)
-                    ->where('status', MaintenanceBacklog::STATUS_READY_PULL_REQUEST)
-                    ->update([
-                        'status' => MaintenanceBacklog::STATUS_IN_PROGRESS,
-                        'updated_at' => now(),
-                    ]);
-            }
+            // Apply the same transition policy as a GitHub snapshot/webhook.
+            // Approval is not completion: only a confirmed merge marks Selesai.
+            $this->syncIssueStatus($pullRequest, $pullRequest->lifecycle_state, $pullRequest->review_state);
 
             return [$fresh, true];
         });
@@ -652,6 +644,8 @@ class PullRequestReviewService
     {
         $reviews = CodeReview::query()
             ->where('pull_request_id', $record->pull_request_id)
+            // A locally saved failed/pending decision is not GitHub evidence.
+            ->where('sync_status', 'synced')
             ->get();
 
         $states = $reviews->pluck('decision')->all();

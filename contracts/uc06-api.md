@@ -46,7 +46,7 @@ Field turunan yang dipakai frontend:
 Aturan status (BR-20/21, FR-UC06-12/13):
 
 1. PR dibuat → `review_status = Open`.
-2. Keputusan **Approve tersinkron ke GitHub** → `review_state = approved`, `review_status = Approved`, `ready_for_merge = true` (tampil sebagai *Ready for Merge*).
+2. Keputusan **Approve tersinkron ke GitHub** → `review_state = approved`, `review_status = Approved`, `ready_for_merge = true` (tampil sebagai *Ready for Merge*), dan backlog menjadi `Ready for Merge` melalui kebijakan transisi yang sama dengan sinkronisasi snapshot/webhook.
 3. Keputusan **Request Changes tersinkron** → `review_state = changes_requested`, `review_status = Changes Requested`, dan backlog kembali `Sedang Dikerjakan` (FR-UC06-14).
 4. Backlog menjadi `Selesai` **hanya** saat sinkronisasi GitHub melaporkan PR `merged` (BR-22); approve saja tidak pernah menyelesaikan backlog.
 5. Review hanya diterima saat PR masih `Open` (D-W14-01-d). Alur revisi mengikuti BR-18: setelah Request Changes, Developer mengerjakan ulang, memverifikasi push baru, dan mengajukan **PR baru** (head SHA baru) yang kembali berstatus `Open`.
@@ -200,7 +200,7 @@ Respons sukses tersinkron `200`:
   "data": {
     "review": { "review_id": 1, "reviewer": { "user_id": 3, "nama": "Reviewer Uji", "github_login": "reviewer-gh" }, "decision": "Approved", "comment": null, "reviewed_at": "2026-11-14T09:00:00+00:00", "sync_status": "synced", "synced_at": "2026-11-14T09:00:01+00:00", "last_sync_error_code": null, "github_review_id": 555001, "github_review_url": "https://github.com/AgilePemdigi-2026/MaintainGov/pull/42#pullrequestreview-555001" },
     "pull_request": { "pull_request_id": 1, "review_status": "Approved", "review_state": "approved", "ready_for_merge": true, "status_label": "Ready for Merge", "status": "open", "lifecycle_state": "open" },
-    "backlog": { "backlog_id": 1, "status": "Ready for Pull Request" }
+    "backlog": { "backlog_id": 1, "status": "Ready for Merge" }
   },
   "meta": { "sync": { "status": "synced" } }
 }

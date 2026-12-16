@@ -228,7 +228,7 @@ export default function MaintenanceBacklogDetailPage() {
   const readOnly = !editing;
   const score = Number(values.priority_score);
   const scoreHelp = values.priority_score.trim() !== "" && Number.isFinite(score) && score >= 0 && score <= PRIORITY_SCALE
-    ? `Label usulan: ${priorityLabel(score)} (skor 0–${PRIORITY_SCALE})`
+    ? `Prioritas efektif: ${priorityLabel(score)} (skor 0–${PRIORITY_SCALE}). Perubahan skor tercatat sebagai override; dasar analitis tetap.`
     : `Skor 0–${PRIORITY_SCALE}; label usulan: High ≥ 7, Medium ≥ 4, Low < 4`;
 
   const fieldProps = (name: FieldName) => ({
@@ -309,7 +309,7 @@ export default function MaintenanceBacklogDetailPage() {
                 </div>
                 <div className="ws-field">
                   <label className="ws-field__label" htmlFor="backlog-priority_score">Skor prioritas <span className="ws-field__req">*</span></label>
-                  <input className="ws-input" type="number" min={0} max={PRIORITY_SCALE} step={0.1} {...fieldProps("priority_score")} />
+                  <input className="ws-input" type="number" min={0} max={PRIORITY_SCALE} step={0.01} {...fieldProps("priority_score")} />
                   {fieldError("priority_score") ?? <p className="ws-field__help">{scoreHelp}</p>}
                 </div>
                 <div className="ws-field ws-field--full">

@@ -14,8 +14,9 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.cluster import AgglomerativeClustering
-from sklearn.feature_extraction.text import TfidfVectorizer
+from collections import Counter, OrderedDict
+from threading import RLock
+from .grouping import GROUPING_VERSION, group_issue_reviews
 
 from .maintain_gov_preprocess import feature_frame, normalize_text
 from .schemas import AnalysisResponse, AnalyzeRequest, CaseResult, ReviewResult
@@ -81,48 +82,94 @@ def domain_result(text: str, rules: dict) -> dict:
     }
 
 
-def group_issue_reviews(subset: pd.DataFrame, rule_key: str) -> list[int]:
-    """Reproduce notebook's per-rule grouping, including exact-text fallback."""
-    if rule_key == "feature_request":
-        return list(range(len(subset)))
-    if len(subset) == 1:
-        return [0]
-    if len(subset) > 600:
-        return pd.factorize(subset["text_group"], sort=True)[0].tolist()
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=1, max_features=6000)
-    matrix = vectorizer.fit_transform(subset["clean_text"])
-    if (matrix.getnnz(axis=1) == 0).any():
-        return pd.factorize(subset["text_group"], sort=True)[0].tolist()
-    return AgglomerativeClustering(
-        n_clusters=None,
-        distance_threshold=0.45,
-        metric="cosine",
-        linkage="average",
-    ).fit_predict(matrix.toarray()).tolist()
-
-
 def case_priority(severity: str, frequency: int) -> float:
     return round(100 * (0.7 * SEVERITY_VALUE[severity] / 3 + 0.3 * min(frequency / 10, 1)), 2)
 
 
-def analyze(request: AnalyzeRequest) -> AnalysisResponse:
-    model, slang, rules, signature = load_resources()
-    source_texts = [review.text for review in request.reviews]
-    features = feature_frame(source_texts, slang)
-    predictions = list(model.predict(features))
+# Cache only independent text inference; never cache grouping, IDs or scores.
+# A process restart or replacement of loaded resources invalidates the cache.
+# The byte limit bounds serialized payloads, not total Python heap usage.
+_CACHE_MAX_ENTRIES = 10_000
+_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_cache_lock = RLock()
+_cache = OrderedDict()
+_cache_bytes = 0
+_cache_resources = None
 
-    working_rows: list[dict] = []
-    for i, (review, sentiment) in enumerate(zip(request.reviews, predictions)):
-        clean_text = str(features.iloc[i]["clean_text"])
-        match = domain_result(clean_text, rules)
-        working_rows.append({
-            **match,
-            "review_id": review.review_id,
-            "clean_text": clean_text,
-            "text_group": hashlib.sha256(clean_text.encode()).hexdigest(),
-            "sentiment": str(sentiment),
-            "case_group": None,
-        })
+
+def clear_inference_cache():
+    global _cache_bytes, _cache_resources
+    with _cache_lock:
+        _cache.clear()
+        _cache_bytes = 0
+        _cache_resources = None
+
+
+def _infer_texts(texts, model, slang, rules):
+    if not texts:
+        return []
+    features = feature_frame(texts, slang)
+    predictions = list(model.predict(features))
+    if len(predictions) != len(texts):
+        raise RuntimeError("Inference result count mismatch")
+    return [dict(domain_result(str(features.iloc[i]["clean_text"]), rules),
+                 clean_text=str(features.iloc[i]["clean_text"]), sentiment=str(prediction))
+            for i, prediction in enumerate(predictions)]
+
+
+def _cached_texts(texts, resources, scope):
+    global _cache_bytes, _cache_resources
+    model, slang, rules, signature = resources
+    if scope is None:
+        return _infer_texts(texts, model, slang, rules), 0
+    with _cache_lock:
+        if (_cache_resources is None
+                or any(a is not b for a, b in zip(_cache_resources[:3], resources[:3]))
+                or _cache_resources[3] != signature):
+            clear_inference_cache()
+            _cache_resources = resources
+        keys = [(scope, hashlib.sha256(text.encode("utf-8")).hexdigest()) for text in texts]
+        rows = [None] * len(texts)
+        missing = []
+        for i, key in enumerate(keys):
+            payload = _cache.get(key)
+            if payload is None:
+                missing.append(i)
+            else:
+                _cache.move_to_end(key)
+                rows[i] = json.loads(payload)
+        # Only earlier calls count as cache hits. Keep vectorized inference
+        # for all misses, including identical texts first seen in this batch.
+        computed = _infer_texts([texts[i] for i in missing], model, slang, rules)
+        for i, row in zip(missing, computed):
+            rows[i] = row
+            payload = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if len(payload) > _CACHE_MAX_BYTES:
+                continue
+            old = _cache.pop(keys[i], None)
+            if old is not None:
+                _cache_bytes -= len(old)
+            _cache[keys[i]] = payload
+            _cache_bytes += len(payload)
+            while len(_cache) > _CACHE_MAX_ENTRIES or _cache_bytes > _CACHE_MAX_BYTES:
+                _, evicted = _cache.popitem(last=False)
+                _cache_bytes -= len(evicted)
+        return rows, len(texts) - len(missing)
+
+
+def analyze(request: AnalyzeRequest, *, cache_scope=None, metrics=None) -> AnalysisResponse:
+    resources = load_resources()
+    model, slang, rules, signature = resources
+    source_texts = [review.text for review in request.reviews]
+    inferred, hits = _cached_texts(source_texts, resources, cache_scope)
+    if metrics is not None:
+        metrics.update(rows=len(source_texts), hits=hits, misses=len(source_texts) - hits)
+    working_rows = []
+    for review, row in zip(request.reviews, inferred):
+        clean_text = row["clean_text"]
+        working_rows.append({**row, "review_id": review.review_id,
+                             "text_group": hashlib.sha256(clean_text.encode()).hexdigest(),
+                             "case_group": None})
 
     df = pd.DataFrame(working_rows)
     candidates = df[df["rule_key"].notna()]
@@ -149,12 +196,14 @@ def analyze(request: AnalyzeRequest) -> AnalysisResponse:
 
     lookup = {rule["key"]: rule for rule in rules["issues"]}
     cases: list[CaseResult] = []
+    rule_group_counts = Counter(k.split(":cluster_")[0] for k in df["case_group"].dropna().unique())
     for group_key, subset in df[df["case_group"].notna()].groupby("case_group", sort=True):
         rule = lookup[subset["rule_key"].iloc[0]]
+        suffix = f" (Kelompok {int(group_key.rsplit(chr(95), 1)[1]) + 1})" if rule_group_counts[rule["key"]] > 1 else ""
         cases.append(CaseResult(
             group_key=group_key,
             member_review_ids=list(subset["review_id"]),
-            title=rule["title"],
+            title=rule["title"][:200 - len(suffix)] + suffix,
             summary=f"{len(subset)} ulasan cocok dengan aturan {rule['key']}; perlu review konteks.",
             category=rule["category"],
             severity=rule["severity"],
@@ -171,7 +220,7 @@ def analyze(request: AnalyzeRequest) -> AnalysisResponse:
     assert len(member_ids) == int(len(candidates)), "Ada candidate issue belum masuk case"
 
     return AnalysisResponse(
-        analysis_version=f"colab-1.1-{signature}",
+        analysis_version=f"colab-1.2-{GROUPING_VERSION}-{signature}",
         batch_id=request.batch_id,
         rules_status=rules["status"],
         results=results,

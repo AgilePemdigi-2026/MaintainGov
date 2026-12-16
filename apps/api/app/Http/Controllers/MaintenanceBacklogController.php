@@ -21,7 +21,7 @@ class MaintenanceBacklogController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'status' => 'sometimes|nullable|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Selesai',
+            'status' => 'sometimes|nullable|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Ready for Merge,Selesai',
             'page' => 'sometimes|integer|min:1',
             'per_page' => 'sometimes|integer|min:1|max:100',
         ]);
@@ -38,10 +38,10 @@ class MaintenanceBacklogController extends Controller
             ->select('mb.backlog_id', 'mb.case_id', 'mb.status', 'mb.assigned_to', 'mb.assigned_at',
                 'mb.source_branch', 'mb.created_at', 'mb.updated_at',
                 'mc.judul_issue', 'mc.kategori', 'mc.modul', 'mc.fitur', 'mc.severity',
-                'mc.priority_score', 'mc.ringkasan_masalah', 'mc.status_validasi',
+                'mc.priority_score', 'mc.priority_model', 'mc.priority_frequency', 'mc.priority_input_severity', 'mc.analytical_priority_score', 'mc.priority_override_at', 'mc.ringkasan_masalah', 'mc.status_validasi',
                 'u.nama as assignee_nama')
-            // Prioritas label High > Medium > Low, lalu skor, lalu backlog_id (deterministik)
-            ->orderByRaw("CASE LOWER(mc.severity) WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, mc.priority_score DESC, mb.backlog_id ASC");
+            // One effective priority: score descending; deterministic case tie-break.
+            ->orderByDesc('mc.priority_score')->orderBy('mc.case_id');
         if ($request->filled('status')) {
             $query->where('mb.status', $request->string('status'));
         }
@@ -62,7 +62,7 @@ class MaintenanceBacklogController extends Controller
             ->join('maintenance_case as mc', 'mc.case_id', '=', 'mb.case_id')
             ->leftJoin('pengguna_sistem as u', 'u.user_id', '=', 'mb.assigned_to')
             ->select('mb.*', 'mc.judul_issue', 'mc.kategori', 'mc.modul', 'mc.fitur', 'mc.severity',
-                'mc.priority_score', 'mc.ringkasan_masalah', 'mc.recommendation', 'mc.status_validasi',
+                'mc.priority_score', 'mc.priority_model', 'mc.priority_frequency', 'mc.priority_input_severity', 'mc.analytical_priority_score', 'mc.priority_override_at', 'mc.priority_override_by', 'mc.priority_override_previous_score', 'mc.ringkasan_masalah', 'mc.recommendation', 'mc.status_validasi',
                 'mc.user_id', 'mc.validated_at', 'mc.created_at', 'u.nama as assignee_nama')
             ->where('mb.backlog_id', $id)->first();
         if ($backlog === null) {
@@ -129,7 +129,8 @@ class MaintenanceBacklogController extends Controller
             $caseUpdate['priority_score'] = self::PRIORITY_SCORE[(string) $request->string('priority')];
         }
 
-        $payload = DB::transaction(function () use ($id, $caseUpdate) {
+        $actor = (int) $request->user()->user_id;
+        $payload = DB::transaction(function () use ($id, $caseUpdate, $actor) {
             $backlog = DB::table('maintenance_backlog')->where('backlog_id', $id)
                 ->lockForUpdate()->first();
             if ($backlog === null) {
@@ -142,7 +143,21 @@ class MaintenanceBacklogController extends Controller
 
             $caseId = $backlog->case_id;
             $touchedAt = now();
-
+            $before = DB::table('maintenance_case')->where('case_id', $caseId)->lockForUpdate()->firstOrFail();
+            // Only a changed effective score is an override; normal edits must
+            // not mark the model's original score as manually overridden.
+            if (array_key_exists('priority_score', $caseUpdate)) {
+                $nextScore = round((float) $caseUpdate['priority_score'], 2, PHP_ROUND_HALF_UP);
+                if ($nextScore !== (float) $before->priority_score) {
+                    $caseUpdate['priority_score'] = $nextScore;
+                    $caseUpdate['priority_override_by'] = $actor;
+                    $caseUpdate['priority_override_at'] = $touchedAt;
+                    $caseUpdate['priority_override_previous_score'] = $before->priority_score;
+                } else {
+                    unset($caseUpdate['priority_score']);
+                }
+            }
+            // Analytical baseline, input severity and frequency remain unchanged.
             if ($caseUpdate !== []) {
                 DB::table('maintenance_case')->where('case_id', $caseId)->update($caseUpdate);
             }
@@ -177,9 +192,11 @@ class MaintenanceBacklogController extends Controller
         return [
             'backlog_id' => $backlog->backlog_id, 'case_id' => $backlog->case_id,
             'status' => $backlog->status,
-            'case' => collect((array) $case)->only(self::WRITABLE + [
-                'case_id', 'judul_issue', 'kategori', 'fitur', 'status_validasi', 'created_at',
-            ])->all(),
+            'case' => collect((array) $case)->only(array_merge(self::WRITABLE, [
+                'case_id', 'kategori', 'status_validasi', 'created_at', 'priority_model', 'priority_frequency',
+                'priority_input_severity', 'analytical_priority_score', 'priority_override_at',
+                'priority_override_by', 'priority_override_previous_score',
+            ]))->all(),
             'updated_at' => $updatedAt,
         ];
     }

@@ -17,13 +17,13 @@ Format umum: seluruh respons ber-envelope `{success: bool, message: string, data
 ## 1. GET /api/v1/maintenance-backlog
 
 Daftar backlog tersambung ringkasan case-nya (satu query JOIN, tanpa N+1). Urutan deterministik:
-**prioritas High > Medium > Low** (dinormalisasi `LOWER(severity)`), lalu `priority_score DESC`, lalu `backlog_id ASC`.
+**`priority_score DESC`**, lalu `case_id ASC`. Severity merupakan atribut dampak, bukan ranking kedua. Urutan yang sama digunakan pada daftar Maintenance Case.
 
 Parameter query:
 
 | Param | Aturan | Default |
 | --- | --- | --- |
-| `status` | `sometimes\|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Selesai` | (semua status) |
+| `status` | `sometimes\|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Ready for Merge,Selesai` | (semua status) |
 | `page` | `sometimes\|integer\|min:1` | 1 |
 | `per_page` | `sometimes\|integer\|min:1\|max:100` | 25 |
 
@@ -117,8 +117,8 @@ Perilaku `updated_at`:
 Perilaku prioritas (**D-W12-02-01**):
 - UI boleh mengirim `priority_score` langsung (0–10) agar nilai dari form bertahan apa adanya.
 - Bila hanya `priority` yang dikirim, backend menuliskan bucket `priority_score` tetap: **High = 9.00, Medium = 5.50, Low = 2.00**.
-- Ordering list tetap konsisten (`High > Medium > Low` → skor → `backlog_id`).
-- Keputusan menetapkan **tanpa kolom baru**; perubahan ke skema tersendiri menunggu konfirmasi PO.
+- Step 29B.3: ordering menggunakan skor efektif menurun, kemudian `case_id` menaik. Label High/Medium/Low diturunkan dari skor efektif pada UI.
+- Skor P3 analitis, severity input, frequency dan model tetap tersimpan. Perubahan skor efektif mencatat actor, waktu, dan skor efektif sebelumnya (`priority_override_by`, `priority_override_at`, `priority_override_previous_score`); hanya override terakhir yang disimpan, bukan audit log lengkap. PATCH tanpa perubahan skor tidak menimpa audit tersebut. Skor historis legacy tidak di-backfill.
 
 Respons 200:
 

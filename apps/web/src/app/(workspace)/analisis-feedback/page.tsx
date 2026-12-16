@@ -4,27 +4,58 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { BatchStatus } from "@/lib/analysis-types";
+import type { BatchSnapshot, BatchStatus } from "@/lib/analysis-types";
 import AnalysisResults from "@/components/analysis-results";
 import { PageHeader } from "@/components/workspace/ui";
 import { useSession } from "@/components/workspace/session";
 
 const MAX_CSV_BYTES = 10_000_000;
 
+const APPLICATION_OPTIONS = [
+  {
+    "label": "Tangerang LIVE",
+    "value": "tangerang-live"
+  },
+  {
+    "label": "JAKI",
+    "value": "id.go.jakarta.smartcity.jaki"
+  },
+  {
+    "label": "Sapawarga",
+    "value": "com.sapawarga.jds"
+  }
+];
+
+async function sha256(value: BufferSource) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error(
+      "Gunakan HTTPS atau localhost untuk mengunggah dataset secara aman."
+    );
+  }
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", value);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export default function AnalisisFeedbackPage() {
   const router = useRouter();
   const { user, handleError } = useSession();
   const [file, setFile] = useState<File | null>(null);
+  const [appSelection, setAppSelection] = useState("");
+  const [customAppKey, setCustomAppKey] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [batchId, setBatchId] = useState<number | null>(null);
-  const [batch, setBatch] = useState<BatchStatus | null>(null);
+  const [batch, setBatch] = useState<BatchSnapshot | BatchStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [awaitingStatus, setAwaitingStatus] = useState(false);
+  const [initialStatusChecked, setInitialStatusChecked] = useState(false);
   const [error, setError] = useState("");
+  const [reusedBatch, setReusedBatch] = useState(false);
   const [pollError, setPollError] = useState("");
   const [pollAttempt, setPollAttempt] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [progress, setProgress] = useState(0);
-  const requestKey = useRef("");
   const submitting = useRef(false);
+  const statusRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (user.role !== "Tim Maintenance") router.replace("/maintenance-backlog");
@@ -32,24 +63,47 @@ export default function AnalisisFeedbackPage() {
 
   useEffect(() => {
     const id = Number(new URLSearchParams(window.location.search).get("batch"));
-    if (Number.isSafeInteger(id) && id > 0) setBatchId(id);
+    if (Number.isSafeInteger(id) && id > 0) {
+      setAwaitingStatus(true);
+      setBatchId(id);
+    }
+    setInitialStatusChecked(true);
   }, []);
 
   useEffect(() => {
     if (user.role !== "Tim Maintenance" || !batchId) return;
-    let active = true;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
+    statusRequest.current = controller;
     const poll = async () => {
+      if (controller.signal.aborted) return;
       try {
         const { data } = await apiFetch<{ data: BatchStatus }>("/analysis-batches/" + batchId + "/status", { signal: controller.signal });
-        if (!active) return;
-        setBatch(data); setPollError(""); setPollAttempt(0); failures = 0;
+        if (controller.signal.aborted) return;
+        setBatch(data); setAwaitingStatus(false); setPollError(""); setPollAttempt(0); failures = 0;
         if (data.status === "Diproses") timer = setTimeout(poll, 2000);
       } catch (e) {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (e instanceof ApiError && e.status === 401) { router.replace("/login"); return; }
+
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("batch");
+          window.history.replaceState(
+            null, "", url.pathname + url.search + url.hash
+          );
+
+          setBatch(null);
+          setBatchId(null);
+          setAwaitingStatus(false);
+          setPollError("");
+          setPollAttempt(0);
+          setReusedBatch(false);
+          setError("Batch tidak ditemukan atau tidak dapat diakses.");
+          return;
+        }
+
         failures += 1;
         const retryable = !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
         setPollAttempt(retryable ? failures : 5);
@@ -60,12 +114,17 @@ export default function AnalisisFeedbackPage() {
       }
     };
     void poll();
-    return () => { active = false; clearTimeout(timer); controller.abort(); };
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [batchId, user.role, router, refresh]);
 
   // Progres ini murni tampilan frontend: backend hanya mengirim status batch,
   // jadi bar bergerak bertahap sampai 92% lalu menjadi 100% saat status selesai.
   const progressActive = busy || batch?.status === "Diproses";
+  const uploadLocked =
+    !initialStatusChecked ||
+    busy ||
+    awaitingStatus ||
+    batch?.status === "Diproses";
   useEffect(() => {
     if (!progressActive) {
       setProgress(batch?.status === "Selesai" || batch?.status === "Gagal" ? 100 : 0);
@@ -83,37 +142,81 @@ export default function AnalisisFeedbackPage() {
   }
 
   function selectFile(selected: File | null) {
-    requestKey.current = ""; setError(""); setFile(null); setProgress(0);
+    setError(""); setFile(null); setProgress(0);
     if (!selected) return;
     if (!selected.name.toLowerCase().endsWith(".csv")) { setError("Pilih file CSV."); return; }
     if (selected.size > MAX_CSV_BYTES) { setError("Maksimum ukuran CSV adalah 10 MB (10.000.000 byte)."); return; }
     setFile(selected);
   }
 
+  function changeApplication(value: string) {
+    setError("");
+    setAppSelection(value);
+  }
+
+  function changeCustomApplication(value: string) {
+    setError("");
+    setCustomAppKey(value);
+  }
+
   async function upload(e: FormEvent) {
     e.preventDefault();
-    if (!file || submitting.current || batch?.status === "Diproses") return;
-    submitting.current = true; setBusy(true); setError(""); setProgress(0);
+    if (!file || submitting.current || uploadLocked) return;
+    const appKey = appSelection === "__custom"
+      ? customAppKey.trim().toLowerCase()
+      : appSelection;
+
+    if (
+      appSelection === "__custom"
+      && !/^[a-z0-9][a-z0-9._-]{0,99}$/.test(appKey)
+    ) {
+      setError("ID aplikasi wajib diisi dan hanya boleh menggunakan huruf, angka, titik, garis bawah, atau tanda hubung.");
+      return;
+    }
+
+    submitting.current = true; setBusy(true); setError(""); setReusedBatch(false); setProgress(0);
     try {
       const form = new FormData(); form.append("file", file);
-      if (!requestKey.current) requestKey.current = crypto.randomUUID();
-      const { data } = await apiFetch<{ data: { batch_id: number } }>("/analysis-batches", {
-        method: "POST", body: form, headers: { "Idempotency-Key": requestKey.current },
+
+      if (appKey) {
+        form.append("app_key", appKey);
+      }
+      // Derive the same key even if the user reselects the file or retries after a lost response.
+      const fileHash = await sha256(await file.arrayBuffer());
+      const requestKey = appKey ? await sha256(new TextEncoder().encode(`${appKey}:${fileHash}`)) : fileHash;
+      const { data } = await apiFetch<{ data: BatchSnapshot }>("/analysis-batches", {
+        method: "POST", body: form, headers: { "Idempotency-Key": requestKey },
       });
+      statusRequest.current?.abort();
       window.history.replaceState(null, "", "?batch=" + data.batch_id);
-      setBatch(null); setBatchId(data.batch_id); setRefresh(value => value + 1);
+      setReusedBatch(data.batch_id === batchId);
+      setAwaitingStatus(true); setBatch(data); setBatchId(data.batch_id);
+      setPollError(""); setPollAttempt(0); setRefresh(value => value + 1);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 422) setFile(null);
+      if (e instanceof ApiError && e.status === 422 && e.validationErrors?.file?.length) {
+        setFile(null);
+
+        if (fileInput.current) {
+          fileInput.current.value = "";
+        }
+      }
       showError(e, "Unggahan gagal.");
     }
     finally { submitting.current = false; setBusy(false); }
   }
 
   async function retry() {
-    if (submitting.current) return;
+    if (
+      !batchId ||
+      submitting.current ||
+      awaitingStatus ||
+      batch?.status !== "Gagal"
+    ) return;
     submitting.current = true; setBusy(true); setError(""); setProgress(0);
     try {
       await apiFetch("/analysis-batches/" + batchId + "/retry", { method: "POST" });
+      statusRequest.current?.abort();
+      setAwaitingStatus(true);
       setBatch(value => value ? { ...value, status: "Diproses", error: null, attempt: value.attempt + 1 } : null);
       setRefresh(value => value + 1);
     } catch (e) { showError(e, "Pengulangan gagal."); }
@@ -144,20 +247,100 @@ export default function AnalisisFeedbackPage() {
         </div>
         <div className="ws-card__body">
           <form onSubmit={upload}>
+
+            <div style={{
+              display: "grid",
+              gap: "8px",
+              marginBottom: "16px"
+            }}>
+              <label htmlFor="feedback-application">
+                <strong>Aplikasi sumber feedback</strong>
+              </label>
+
+              <select
+                id="feedback-application"
+                value={appSelection}
+                disabled={uploadLocked}
+                onChange={e => changeApplication(e.target.value)}
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  padding: "10px 12px",
+                  border: "1px solid #CBD5E1",
+                  borderRadius: "8px",
+                  font: "inherit",
+                  background: "transparent",
+                  color: "inherit"
+                }}
+              >
+                <option value="">
+                  Deteksi dari metadata CSV
+                </option>
+
+                {APPLICATION_OPTIONS.map(option => (
+                  <option
+                    key={option.value}
+                    value={option.value}
+                  >
+                    {option.label}
+                  </option>
+                ))}
+
+                <option value="__custom">
+                  Aplikasi lainnya
+                </option>
+              </select>
+
+              {appSelection === "__custom" && (
+                <>
+                  <label htmlFor="custom-app-key">
+                    ID aplikasi lainnya
+                  </label>
+
+                  <input
+                    id="custom-app-key"
+                    type="text"
+                    value={customAppKey}
+                    maxLength={100}
+                    disabled={uploadLocked}
+                    onChange={e => changeCustomApplication(e.target.value)}
+                    placeholder="contoh: layanan-publik"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      boxSizing: "border-box",
+                      padding: "10px 12px",
+                      border: "1px solid #CBD5E1",
+                      borderRadius: "8px",
+                      font: "inherit"
+                    }}
+                  />
+                </>
+              )}
+
+              <small className="ws-card__hint">
+                Pilih aplikasi sesuai sumber ulasan.
+                Identitas harus cocok dengan metadata CSV
+                jika tersedia. Mode otomatis tanpa metadata
+                tetap mendukung CSV lama, tetapi canonical
+                dataset deduplication tidak diterapkan.
+              </small>
+            </div>
+
             <div className="analysis-dropzone">
               <span className="analysis-file-icon" aria-hidden="true">⇧</span>
               <label htmlFor="feedback-file"><strong>Dataset feedback CSV</strong></label>
               <span>{file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : "Pilih file dari perangkat kamu"}</span>
               <small>Format CSV UTF-8 · Maksimum 10 MB (10.000.000 byte) · 10.000 ulasan</small>
-              <input id="feedback-file" type="file" accept=".csv" disabled={busy || processing}
+              <input ref={fileInput} id="feedback-file" type="file" accept=".csv" disabled={uploadLocked}
                 onChange={e => selectFile(e.target.files?.[0] ?? null)} />
             </div>
 
             <p className="analysis-format-note">
-              Kolom wajib: <strong>reviewId, Review Teks, rating, date</strong>. Format tanggal: YYYY-MM-DD HH:MM:SS.
+              Satu aplikasi per CSV. Kolom wajib: <strong>reviewId, Review Teks, rating, date</strong> atau alias seperti <strong>review_id, content, score, at</strong>. Tanggal: YYYY-MM-DD HH:MM:SS, YYYY-MM-DD, atau ISO 8601 dengan detik.
             </p>
 
-            <button className="ws-btn ws-btn--primary" type="submit" disabled={!file || busy || processing}>
+            <button className="ws-btn ws-btn--primary" type="submit" disabled={!file || uploadLocked}>
               {busy ? "Mengirim..." : "Analisis feedback"}
             </button>
           </form>
@@ -183,6 +366,7 @@ export default function AnalisisFeedbackPage() {
       )}
 
       {error && <p className="analysis-error" role="alert">{error}</p>}
+      {reusedBatch && <p className="analysis-description" role="status">Unggahan ini membuka kembali batch yang sama.</p>}
       {pollError && (
         <p className="analysis-error" role="alert">
           {pollError}{" "}
@@ -197,6 +381,15 @@ export default function AnalisisFeedbackPage() {
             <div>
               <h2 className="ws-card__title">Batch #{batch.batch_id} · {batch.status}</h2>
               <p className="ws-card__hint">{batch.review_count} ulasan · Percobaan {batch.attempt}</p>
+              <p className="ws-card__hint">
+                Aplikasi: {
+                  APPLICATION_OPTIONS.find(
+                    option => option.value === batch.app_key
+                  )?.label
+                  ?? batch.app_key
+                  ?? "Belum teridentifikasi (legacy)"
+                }
+              </p>
             </div>
             <span className={`ws-pill ws-pill--${statusTone}`}>{batch.status}</span>
           </div>
@@ -236,11 +429,11 @@ export default function AnalisisFeedbackPage() {
             {batch.status === "Gagal" && (
               <div>
                 <p className="analysis-error" role="alert">{batch.error}</p>
-                <button className="ws-btn ws-btn--primary" disabled={busy} onClick={retry}>Coba ulang analisis</button>
+                <button className="ws-btn ws-btn--primary" disabled={busy || awaitingStatus} onClick={retry}>Coba ulang analisis</button>
               </div>
             )}
 
-            {batch.status === "Selesai" && (
+            {batch.status === "Selesai" && "case_count" in batch && (
               <>
                 <p role="status" className="analysis-description">
                   Feedback berhasil diproses.{" "}

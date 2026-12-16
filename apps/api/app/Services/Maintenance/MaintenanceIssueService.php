@@ -51,10 +51,9 @@ class MaintenanceIssueService
         }
 
         $paginator = $query
-            ->orderByRaw(
-                "CASE LOWER(mc.severity) WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
-                 mc.priority_score DESC, mb.backlog_id ASC",
-            )
+            // Same effective priority and deterministic tie-break as UC02/UC03.
+            ->orderByDesc('mc.priority_score')
+            ->orderBy('mc.case_id')
             ->paginate($perPage, ['*'], 'page', $page);
 
         return [
