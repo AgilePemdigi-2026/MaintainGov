@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY services/analysis/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install --no-cache-dir "pip==26.3.1" && python -m pip install --no-cache-dir -r requirements.txt
 COPY services/analysis/ ./
 
 RUN useradd --create-home --uid 10001 appuser && mkdir -p /app/artifacts \
