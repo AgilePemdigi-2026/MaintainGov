@@ -101,12 +101,12 @@ Query:
 
 | Nama | Wajib | Validasi | Keterangan |
 | --- | --- | --- | --- |
-| `status` | tidak | `Ready for Development`, `Sedang Dikerjakan`, `Ready for Pull Request`, `Selesai` | Filter status. |
+| `status` | tidak | `Ready for Development`, `Sedang Dikerjakan`, `Ready for Pull Request`, `Ready for Merge`, `Selesai` | Filter status. |
 | `assigned_to_me` | tidak | boolean (`1`, `0`, `true`, `false`) | Hanya issue yang ditugaskan ke user login. |
 | `page` | tidak | integer ≥ 1 | Default 1. |
 | `per_page` | tidak | integer 1–100 | Default 25. |
 
-Urutan: severity `High` → `Medium` → `Low`, lalu `priority_score` menurun, lalu `backlog_id` naik.
+Urutan: `priority_score DESC`, lalu `case_id ASC`, sama dengan UC02/UC03. Severity tetap menunjukkan dampak dan bukan pengurutan tambahan; override skor efektif berlaku pada ketiga daftar.
 
 Respons `200`:
 

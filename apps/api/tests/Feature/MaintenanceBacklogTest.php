@@ -64,7 +64,7 @@ class MaintenanceBacklogTest extends TestCase
     }
 
     /** ------------ List & urutan & paginasi ------------ */
-    public function test_list_urutan_prioritas_high_medium_low_lalu_backlog_id(): void
+    public function test_list_urutan_skor_efektif_lalu_case_id(): void
     {
         $high = $this->buatBacklog(['severity' => 'High', 'priority_score' => 9.00]);
         $medium = $this->buatBacklog(['severity' => 'Medium', 'priority_score' => 5.50]);
@@ -76,7 +76,7 @@ class MaintenanceBacklogTest extends TestCase
         $response->assertStatus(200)
             ->assertJson(['success' => true, 'meta' => ['total' => 4]]);
 
-        // High dulu (skor tertinggi dulu), lalu Medium, lalu Low; High dengan skor tauan mengikuti backlog_id
+        // Skor efektif menurun; case_id menjadi tie-break untuk nilai yang sama.
         $urutan = collect($response->json('data'))->pluck('backlog_id')->all();
         $this->assertSame([
             $high['backlog_id'], $high2['backlog_id'], $medium['backlog_id'], $low['backlog_id'],
@@ -107,6 +107,18 @@ class MaintenanceBacklogTest extends TestCase
 
         $response = $this->tim()->getJson('/api/v1/maintenance-backlog?status=NggakJelas');
         $response->assertStatus(422)->assertJson(['success' => false]);
+    }
+
+    public function test_ready_for_merge_filter_accepts_status_and_returns_only_matching_rows(): void
+    {
+        $this->buatBacklog();
+        $ready = $this->buatBacklog(backlogOverride: ['status' => 'Ready for Merge']);
+        $response = $this->tim()->getJson('/api/v1/maintenance-backlog?status='.urlencode('Ready for Merge'));
+        $response->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.backlog_id', $ready['backlog_id'])
+            ->assertJsonPath('data.0.status', 'Ready for Merge');
+        $this->developer()->getJson('/api/v1/maintenance-backlog?status='.urlencode('Ready for Merge'))
+            ->assertOk()->assertJsonPath('meta.total', 1);
     }
 
     /** ------------ Detail ------------ */

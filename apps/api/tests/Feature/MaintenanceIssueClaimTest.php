@@ -34,26 +34,56 @@ class MaintenanceIssueClaimTest extends Uc04Uc05TestCase
         ]);
     }
 
-    public function test_issue_list_is_ordered_by_severity_priority_and_id(): void
+    public function test_issue_list_follows_effective_priority_and_case_id_across_views(): void
     {
         $high = $this->createIssue(['severity' => 'High', 'priority_score' => 9.00]);
         $highLater = $this->createIssue(['severity' => 'High', 'priority_score' => 8.00]);
         $medium = $this->createIssue(['severity' => 'Medium', 'priority_score' => 5.50]);
         $low = $this->createIssue(['severity' => 'Low', 'priority_score' => 2.00]);
+        $tie = $this->createIssue(['severity' => 'Low', 'priority_score' => 9.00]);
 
-        $response = $this->actingAs($this->developer())
-            ->getJson('/api/v1/developer/maintenance-issues');
-
-        $response->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('meta.total', 4);
-
+        $maintenance = $this->maintenance();
+        $developer = $this->developer();
+        $initial = $this->actingAs($developer)->getJson('/api/v1/developer/maintenance-issues');
+        $initial->assertOk()->assertJsonPath('meta.total', 5);
         $this->assertSame([
-            $high['backlog_id'],
-            $highLater['backlog_id'],
-            $medium['backlog_id'],
-            $low['backlog_id'],
-        ], collect($response->json('data'))->pluck('issue_id')->all());
+            $high['backlog_id'], $tie['backlog_id'], $highLater['backlog_id'],
+            $medium['backlog_id'], $low['backlog_id'],
+        ], collect($initial->json('data'))->pluck('issue_id')->all());
+
+        // An actual UC03 override must move the Medium-severity case above High.
+        $this->actingAs($maintenance)->patchJson('/api/v1/maintenance-backlog/'.$medium['backlog_id'], [
+            'priority_score' => 9.99,
+            'ringkasan_masalah' => 'Manual priority override for the regression fixture.',
+        ])->assertOk();
+
+        $expected = [$medium, $high, $tie, $highLater, $low];
+        $expectedCases = array_column($expected, 'case_id');
+        $expectedBacklogs = array_column($expected, 'backlog_id');
+
+        $caseList = $this->actingAs($maintenance)->getJson('/api/v1/maintenance-cases?status=Valid');
+        $caseList->assertOk()->assertJsonPath('meta.total', 5);
+        $this->assertSame($expectedCases, collect($caseList->json('data'))->pluck('case_id')->all());
+        $backlogList = $this->getJson('/api/v1/maintenance-backlog');
+        $backlogList->assertOk()->assertJsonPath('meta.total', 5);
+        $this->assertSame($expectedBacklogs, collect($backlogList->json('data'))->pluck('backlog_id')->all());
+
+        $issueList = $this->actingAs($developer)->getJson('/api/v1/developer/maintenance-issues');
+        $issueList->assertOk()->assertJsonPath('meta.total', 5);
+        $this->assertSame($expectedBacklogs, collect($issueList->json('data'))->pluck('issue_id')->all());
+        $this->assertEquals(9.99, $issueList->json('data.0.priority_score'));
+        $this->assertSame('Medium', $issueList->json('data.0.severity'));
+        $pageOne = $this->getJson('/api/v1/developer/maintenance-issues?per_page=2&page=1');
+        $pageTwo = $this->getJson('/api/v1/developer/maintenance-issues?per_page=2&page=2');
+        $pageOne->assertOk();
+        $pageTwo->assertOk();
+        $this->assertSame(array_slice($expectedBacklogs, 0, 2), collect($pageOne->json('data'))->pluck('issue_id')->all());
+        $this->assertSame(array_slice($expectedBacklogs, 2, 2), collect($pageTwo->json('data'))->pluck('issue_id')->all());
+        $this->assertDatabaseHas('maintenance_case', [
+            'case_id' => $medium['case_id'], 'severity' => 'Medium', 'priority_score' => 9.99,
+            'priority_override_by' => $maintenance->user_id, 'priority_override_previous_score' => 5.50,
+        ]);
+        Http::assertNothingSent();
     }
 
     public function test_issue_list_filters_by_status_and_assignment(): void

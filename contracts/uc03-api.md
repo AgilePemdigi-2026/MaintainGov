@@ -23,7 +23,7 @@ Parameter query:
 
 | Param | Aturan | Default |
 | --- | --- | --- |
-| `status` | `sometimes\|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Selesai` | (semua status) |
+| `status` | `sometimes\|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Ready for Merge,Selesai` | (semua status) |
 | `page` | `sometimes\|integer\|min:1` | 1 |
 | `per_page` | `sometimes\|integer\|min:1\|max:100` | 25 |
 

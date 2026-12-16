@@ -138,7 +138,7 @@ class PullRequestReviewTest extends Uc04Uc05TestCase
             ->assertJsonPath('data.pull_request.review_status', 'Approved')
             ->assertJsonPath('data.pull_request.ready_for_merge', true)
             ->assertJsonPath('data.pull_request.status_label', 'Ready for Merge')
-            ->assertJsonPath('data.backlog.status', MaintenanceBacklog::STATUS_READY_PULL_REQUEST);
+            ->assertJsonPath('data.backlog.status', MaintenanceBacklog::STATUS_READY_MERGE);
 
         $this->assertDatabaseHas('code_review', [
             'review_id' => $response->json('data.review.review_id'),
@@ -160,7 +160,7 @@ class PullRequestReviewTest extends Uc04Uc05TestCase
         // BR-22: Approve never finishes the backlog; only a synced merge does.
         $this->assertDatabaseHas('maintenance_backlog', [
             'backlog_id' => $issue['backlog_id'],
-            'status' => MaintenanceBacklog::STATUS_READY_PULL_REQUEST,
+            'status' => MaintenanceBacklog::STATUS_READY_MERGE,
         ]);
 
         Http::assertSentCount(1);
@@ -679,6 +679,41 @@ class PullRequestReviewTest extends Uc04Uc05TestCase
         );
     }
 
+    public function test_failed_local_approval_does_not_become_approved_on_empty_github_snapshot(): void
+    {
+        $author = $this->developer(['github_login' => 'dev-gh']);
+        $reviewer = $this->developer(['github_login' => 'reviewer-gh']);
+        $issue = $this->readyForPullRequestIssue($author);
+        $pr = $this->openPullRequest($author, $issue['backlog_id']);
+        Http::fake(function (Request $request) {
+            if ($request->method() === 'POST' && str_contains($request->url(), '/reviews')) {
+                return Http::response(['message' => 'Server error'], 503);
+            }
+            if ($request->method() === 'GET' && str_contains($request->url(), '/reviews')) {
+                return Http::response([]);
+            }
+            if ($request->method() === 'GET' && str_ends_with($request->url(), '/pulls/'.self::PR_NUMBER)) {
+                return Http::response($this->pullRequestPayload());
+            }
+            throw new \RuntimeException('Unexpected fake GitHub request');
+        });
+
+        $path = '/api/v1/pull-requests/'.$pr['pull_request_id'];
+        $this->actingAs($reviewer)->postJson($path.'/reviews', ['decision' => 'approve'])
+            ->assertOk()->assertJsonPath('meta.sync.status', 'gagal');
+        $this->postJson($path.'/sync')->assertOk();
+        $this->assertDatabaseHas('pull_request', [
+            'pull_request_id' => $pr['pull_request_id'], 'review_state' => 'pending', 'lifecycle_state' => 'open',
+        ]);
+        $this->assertDatabaseHas('maintenance_backlog', [
+            'backlog_id' => $issue['backlog_id'], 'status' => MaintenanceBacklog::STATUS_READY_PULL_REQUEST,
+        ]);
+        $this->assertDatabaseHas('code_review', [
+            'pull_request_id' => $pr['pull_request_id'], 'reviewer_id' => $reviewer->user_id, 'sync_status' => 'gagal',
+        ]);
+        Http::assertSentCount(3);
+    }
+
     public function test_sync_endpoint_updates_pull_request_snapshot(): void
     {
         $author = $this->developer(['github_login' => 'dev-gh']);
@@ -699,5 +734,11 @@ class PullRequestReviewTest extends Uc04Uc05TestCase
         $response->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.pull_request_id', $pr['pull_request_id']);
+        $this->assertDatabaseHas('pull_request', [
+            'pull_request_id' => $pr['pull_request_id'], 'review_state' => 'approved',
+        ]);
+        $this->assertDatabaseHas('maintenance_backlog', [
+            'backlog_id' => $issue['backlog_id'], 'status' => MaintenanceBacklog::STATUS_READY_MERGE,
+        ]);
     }
 }
