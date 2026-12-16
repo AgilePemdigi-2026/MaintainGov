@@ -54,6 +54,28 @@ function setup() {
       const { reviews, ...plain } = found;
       return { body: { data: { case: plain, reviews } } };
     }
+    // The detail page requires the consolidation summary before permitting validation.
+    // These original fixtures have one legacy (unlinked) review and no case links.
+    const consolidation = path.match(/^\/maintenance-cases\/(\d+)\/consolidation$/);
+    if (method === "GET" && consolidation) {
+      const found = cases.find(c => c.case_id === Number(consolidation[1]));
+      if (!found) return { status: 404, body: { message: "Case tidak ditemukan." } };
+      return { body: { success: true, data: {
+        consolidated_into_case_id: null,
+        linked_source_case_ids: [],
+        observations: found.reviews.length,
+        unique_linked_identities: 0,
+        unlinked_observations: found.reviews.length,
+        effective_evidence_count: found.reviews.length,
+        historical_replay_of_case_id: null,
+        priority: {
+          priority_model: null, priority_frequency: null, priority_input_severity: null,
+          analytical_priority_score: null, priority_score: found.priority_score,
+          priority_override_by: null, priority_override_at: null, priority_override_previous_score: null,
+        },
+        recurrence: null,
+      } } };
+    }
     const validation = path.match(/^\/maintenance-cases\/(\d+)\/validate$/);
     if (method === "POST" && validation) {
       validations += 1;
@@ -181,4 +203,42 @@ test("mobile viewport renders list heading", async ({ page }) => {
   await page.goto("/maintenance-case");
   await expect(page.getByRole("heading", { name: "Maintenance Case", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Login gagal setelah update" })).toBeVisible();
+});
+
+// A failed evidence request must never silently enable a new backlog.
+test("validation stays unavailable until consolidation evidence can be loaded", async ({ page }) => {
+  const state = setup();
+  let unavailable = true;
+  const mock = await mockApi(page, USERS.maintenance, async call => {
+    if (unavailable && call.method === "GET" && call.path === "/maintenance-cases/101/consolidation") {
+      return { status: 503, body: { message: "Evidence sementara tidak tersedia." } };
+    }
+    return state.handler(call);
+  });
+  await page.goto("/maintenance-case/101");
+  await expect(page.getByText("Evidence sementara tidak tersedia.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ya", exact: true })).toHaveCount(0);
+  expect(mock.calls.filter(c => c.method === "POST" && c.path.endsWith("/validate"))).toHaveLength(0);
+  unavailable = false;
+  await page.getByRole("button", { name: "Coba lagi" }).click();
+  await expect(page.getByRole("heading", { name: "Login gagal setelah update", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ya", exact: true })).toBeEnabled();
+  expect(state.validations()).toBe(0);
+});
+
+test("historical replay disables positive validation without hiding the negative decision", async ({ page }) => {
+  const state = setup();
+  const mock = await mockApi(page, USERS.maintenance, async call => {
+    const response = await state.handler(call);
+    if (call.method === "GET" && call.path === "/maintenance-cases/101/consolidation" && response) {
+      const envelope = response.body as { success: boolean; data: Record<string, unknown> };
+      return { ...response, body: { ...envelope, data: { ...envelope.data, historical_replay_of_case_id: 99 } } };
+    }
+    return response;
+  });
+  await page.goto("/maintenance-case/101");
+  await expect(page.getByText("Evidence historis sudah tercatat", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ya", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tidak", exact: true })).toBeEnabled();
+  expect(mock.calls.filter(c => c.method === "POST" && c.path.endsWith("/validate"))).toHaveLength(0);
 });
