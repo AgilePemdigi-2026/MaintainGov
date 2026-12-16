@@ -14,6 +14,8 @@ const STATUS_OPTIONS: { value: BacklogStatus | ""; label: string }[] = [
   { value: "Ready for Development", label: "Ready for Development" },
   { value: "Sedang Dikerjakan", label: "Sedang Dikerjakan" },
   { value: "Ready for Pull Request", label: "Ready for Pull Request" },
+  { value: "Ready for Merge", label: "Ready for Merge" },
+  { value: "Selesai", label: "Selesai" },
   { value: "", label: "Semua" },
 ];
 

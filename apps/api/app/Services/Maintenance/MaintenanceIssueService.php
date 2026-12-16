@@ -104,6 +104,12 @@ class MaintenanceIssueService
         }
 
         DB::transaction(function () use ($backlogId, $developer, $branch, $repository): void {
+            // Serialize branch reservations within the configured repository before
+            // locking an individual issue. Different backlog rows must not both
+            // pass branchInUse() for the same active source branch.
+            DB::table('github_repository')->where('repository_id', $repository->repository_id)
+                ->lockForUpdate()->first();
+
             $backlog = DB::table('maintenance_backlog')
                 ->where('backlog_id', $backlogId)
                 ->lockForUpdate()

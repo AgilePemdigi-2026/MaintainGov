@@ -80,7 +80,7 @@ export function PriorityBar({ score }: { score: number }) {
   const tone = value >= 9 ? "critical" : value >= 7 ? "high" : value >= 4 ? "medium" : "low";
   return (
     <span className="ws-prio">
-      <span className="ws-prio__num">{value.toFixed(1)}/{PRIORITY_SCALE}</span>
+      <span className="ws-prio__num">{value.toFixed(2)}/{PRIORITY_SCALE}</span>
       <span className="ws-prio__track" aria-hidden="true"><span className={`ws-prio__fill ws-prio__fill--${tone}`} style={{ width: `${pct}%` }} /></span>
     </span>
   );
