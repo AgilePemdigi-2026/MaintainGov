@@ -39,6 +39,9 @@ class MaintenanceIssueService
         int $perPage,
         int $page,
         int $userId,
+        ?string $search = null,
+        ?string $module = null,
+        ?string $severity = null,
     ): array {
         $query = $this->baseQuery();
 
@@ -50,6 +53,7 @@ class MaintenanceIssueService
             $query->where('mb.assigned_to', $userId);
         }
 
+        MaintenanceListFilters::apply($query, $search, null, $module, $severity, true);
         $paginator = $query
             // Same effective priority and deterministic tie-break as UC02/UC03.
             ->orderByDesc('mc.priority_score')

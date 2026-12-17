@@ -108,8 +108,8 @@ test("list renders pending cases and sends search query", async ({ page }) => {
   await page.getByLabel("Cari Maintenance Case").fill("login");
   await expect(page.getByRole("link", { name: "Notifikasi terlambat" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Login gagal setelah update" })).toBeVisible();
-  // Backend UC02 hanya menerima status/page/per_page; pencarian disaring di sisi klien.
-  expect(state.queries.every(query => !query.has("search"))).toBe(true);
+  // Search is applied before pagination by the backend.
+  expect(state.queries.some(query => query.get("search") === "login")).toBe(true);
 });
 
 test("Ya shows confirmation, submits once, and shows backlog", async ({ page }) => {

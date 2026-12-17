@@ -17,7 +17,7 @@ export type BacklogStatus =
 
 export interface Paged<T> {
   data: T[];
-  meta: { current_page: number; last_page: number; per_page: number; total: number };
+  meta: { current_page: number; last_page: number; per_page: number; total: number; categories?: string[]; modules?: string[] };
 }
 
 export interface CaseReview {

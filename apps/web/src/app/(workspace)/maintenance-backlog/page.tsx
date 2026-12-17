@@ -40,7 +40,7 @@ export default function MaintenanceBacklogPage() {
       .then(data => {
         if (!active) return;
         setResult(data);
-        setModuls(prev => Array.from(new Set([...prev, ...data.data.map(item => item.modul).filter(Boolean)])).sort());
+        setModuls(prev => data.meta.modules ?? Array.from(new Set([...prev, ...data.data.map(item => item.modul).filter(Boolean)])).sort());
       })
       .catch(err => { if (active) setError(handleError(err, "Daftar Maintenance Backlog tidak dapat dimuat.")); })
       .finally(() => { if (active) setLoading(false); });
