@@ -365,4 +365,185 @@ final class FeatureContext implements Context
             throw new RuntimeException('Idempotent replay changed persisted identifiers.');
         }
     }
+
+    // The original @http scenarios still exercise the running HTTP stack.
+    // These @isolated scenarios reuse named Laravel feature-test contracts in
+    // a separate PHP process, never the HTTP stack's database or credentials.
+    private ?string $regressionClass = null;
+    private ?string $regressionMethod = null;
+    private int $regressionAssertions = 0;
+
+    #[Given('the isolated regression :contract')]
+    public function isolatedRegression(string $contract): void
+    {
+        if (!preg_match('/\A([A-Za-z][A-Za-z0-9]*Test)::(test_[A-Za-z0-9_]+)\z/', $contract, $parts)) {
+            throw new RuntimeException('Invalid named feature-test contract.');
+        }
+
+        $root = dirname(__DIR__, 2);
+        $file = $root . '/tests/Feature/' . $parts[1] . '.php';
+        $source = is_file($file) ? file_get_contents($file) : false;
+
+        if ($source === false || !preg_match('/\bfunction\s+' . preg_quote($parts[2], '/') . '\s*\(/', $source)) {
+            throw new RuntimeException('Feature-test contract does not exist: ' . $contract);
+        }
+
+        $this->regressionClass = $parts[1];
+        $this->regressionMethod = $parts[2];
+        $this->regressionAssertions = 0;
+    }
+
+    /**
+     * Use an argv array (not a shell string) on both Windows and Linux.
+     * File-backed output avoids deadlocks on full stdout/stderr pipes.
+     */
+    private function regressionProcess(array $argv, array $env, string $root, string $log): void
+    {
+        $process = proc_open($argv, [
+            0 => ['pipe', 'r'],
+            1 => ['file', $log, 'w'],
+            2 => ['file', $log . '.err', 'w'],
+        ], $pipes, $root, $env, ['bypass_shell' => true]);
+
+        if (!is_resource($process)) {
+            throw new RuntimeException('Could not start isolated PHP process.');
+        }
+
+        fclose($pipes[0]);
+        $exit = proc_close($process);
+
+        if ($exit !== 0) {
+            $output = (string) @file_get_contents($log) . "\n" . (string) @file_get_contents($log . '.err');
+            throw new RuntimeException('Isolated PHP process failed (exit ' . $exit . "):\n" . substr($output, -12000));
+        }
+    }
+
+    #[When('I execute its Laravel feature test')]
+    public function executeRegression(): void
+    {
+        if ($this->regressionClass === null || $this->regressionMethod === null) {
+            throw new RuntimeException('No feature-test contract selected.');
+        }
+
+        $root = dirname(__DIR__, 2);
+        $id = bin2hex(random_bytes(12));
+        $env = getenv();
+        if (!is_array($env)) {
+            throw new RuntimeException('Process environment is unavailable.');
+        }
+
+        // Explicit overrides defeat inherited settings from the HTTP runner
+        // and .env. The new config-cache path avoids any production cache.
+        $overrides = [
+            'APP_ENV' => 'testing',
+            'APP_DEBUG' => 'false',
+            'APP_KEY' => 'base64:' . base64_encode(random_bytes(32)),
+            'APP_LOCALE' => 'id',
+            'APP_FALLBACK_LOCALE' => 'id',
+            'APP_CONFIG_CACHE' => 'bootstrap/cache/bdd-regression-' . $id . '.php',
+            'DB_CONNECTION' => 'sqlite',
+            'DB_DATABASE' => ':memory:',
+            'DB_URL' => 'null',
+            'DB_QUEUE_CONNECTION' => 'sqlite',
+            'DB_CACHE_CONNECTION' => 'sqlite',
+            'QUEUE_CONNECTION' => 'sync',
+            'SESSION_DRIVER' => 'array',
+            'SESSION_CONNECTION' => 'sqlite',
+            'CACHE_STORE' => 'array',
+            'MAIL_MAILER' => 'array',
+            'BCRYPT_ROUNDS' => '4',
+            'GITHUB_TOKEN' => 'null',
+            'GITHUB_WEBHOOK_SECRET' => 'null',
+            'GITHUB_API_URL' => 'https://api.github.test',
+            'GITHUB_MOCK_ENABLED' => 'false',
+            'ANALYSIS_SERVICE_URL' => 'http://127.0.0.1:1',
+        ];
+        // Avoid duplicate case-insensitive variable names on Windows.
+        foreach (array_keys($env) as $key) {
+            if (array_key_exists(strtoupper((string) $key), $overrides)) {
+                unset($env[$key]);
+            }
+        }
+        $env = array_merge($env, $overrides);
+
+        $temp = tempnam(sys_get_temp_dir(), 'mg-bdd-');
+        if ($temp === false) {
+            throw new RuntimeException('Could not allocate test evidence file.');
+        }
+
+        $xml = $temp . '.xml';
+        try {
+            $guard = <<<'PHP'
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+if (config('database.default') !== 'sqlite'
+    || config('database.connections.sqlite.database') !== ':memory:'
+    || config('database.connections.sqlite.url')
+    || config('services.github.token')
+    || config('services.github.webhook_secret')
+    || config('queue.default') !== 'sync'
+    || config('cache.default') !== 'array'
+    || config('session.driver') !== 'array') {
+    fwrite(STDERR, "Unsafe BDD regression configuration.\n");
+    exit(1);
+}
+$db = Illuminate\Support\Facades\DB::connection();
+if ($db->getPdo()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite'
+    || $db->getDatabaseName() !== ':memory:') {
+    fwrite(STDERR, "Actual test connection is not isolated SQLite.\n");
+    exit(1);
+}
+PHP;
+            $this->regressionProcess([PHP_BINARY, '-r', $guard], $env, $root, $temp);
+
+            $filter = '/' . preg_quote('::' . $this->regressionMethod, '/') . '$/';
+            $this->regressionProcess([
+                PHP_BINARY, '-d', 'memory_limit=512M',
+                'vendor/phpunit/phpunit/phpunit',
+                '--configuration', 'phpunit.xml',
+                '--do-not-cache-result',
+                '--fail-on-risky', '--fail-on-warning', '--fail-on-incomplete', '--fail-on-skipped',
+                '--filter', $filter,
+                '--log-junit', $xml,
+                'tests/Feature/' . $this->regressionClass . '.php',
+            ], $env, $root, $temp);
+
+            // A zero exit code alone is not a pass: require a matching, executed
+            // test, at least one actual assertion and no failure/skip/error.
+            $document = new DOMDocument();
+            if (!is_file($xml) || !$document->load($xml, LIBXML_NONET)) {
+                throw new RuntimeException('Missing or invalid PHPUnit JUnit evidence.');
+            }
+            $cases = $document->getElementsByTagName('testcase');
+            if ($cases->length !== 1) {
+                throw new RuntimeException('Expected exactly one named testcase, found ' . $cases->length);
+            }
+
+            $case = $cases->item(0);
+            if ($case->getAttribute('name') !== $this->regressionMethod) {
+                throw new RuntimeException('PHPUnit executed a different test contract.');
+            }
+            foreach (['failure', 'error', 'skipped'] as $status) {
+                if ($case->getElementsByTagName($status)->length !== 0) {
+                    throw new RuntimeException('Regression test contains ' . $status . ' evidence.');
+                }
+            }
+            $this->regressionAssertions = (int) $case->getAttribute('assertions');
+        } finally {
+            foreach ([$temp, $temp . '.err', $xml, $root . '/' . $overrides['APP_CONFIG_CACHE']] as $path) {
+                if (is_file($path)) {
+                    @unlink($path);
+                }
+            }
+        }
+    }
+
+    #[Then('the regression passes with executed assertions and no skipped tests')]
+    public function regressionPassed(): void
+    {
+        if ($this->regressionAssertions < 1) {
+            throw new RuntimeException('No executed assertions were recorded; refusing to report PASS.');
+        }
+    }
 }
