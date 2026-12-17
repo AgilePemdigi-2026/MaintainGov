@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Maintenance\MaintenanceListFilters;
 use App\Services\MaintenanceCaseMatching;
 use App\Services\PullRequest\PullRequestReviewService;
 use Illuminate\Database\QueryException;
@@ -18,6 +19,9 @@ class MaintenanceCaseController extends Controller
             'status' => 'sometimes|nullable|in:Pending,Valid,Tidak Valid',
             'page' => 'sometimes|integer|min:1',
             'per_page' => 'sometimes|integer|min:1|max:100',
+            'search' => 'sometimes|nullable|string|max:200',
+            'kategori' => 'sometimes|nullable|string|max:50',
+            'severity' => 'sometimes|nullable|string|max:20',
         ]);
         if ($validator->fails()) {
             return response()->json([
@@ -36,6 +40,8 @@ class MaintenanceCaseController extends Controller
         $query = DB::table('maintenance_case')->orderByDesc('priority_score')->orderBy('case_id')
             ->where('status_validasi', $status)
             ->whereNotIn('case_id', DB::table('maintenance_case_link')->select('source_case_id'));
+        $categories = MaintenanceListFilters::options($query, 'kategori');
+        MaintenanceListFilters::apply($query, $request->input('search'), $request->input('kategori'), null, $request->input('severity'));
         $page = $query->paginate($request->integer('per_page', 25));
 
         return response()->json([
@@ -43,6 +49,7 @@ class MaintenanceCaseController extends Controller
             'data' => $page->items(), 'meta' => [
                 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(),
                 'per_page' => $page->perPage(), 'total' => $page->total(),
+                'categories' => $categories,
             ],
         ]);
     }

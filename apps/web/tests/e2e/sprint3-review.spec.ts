@@ -177,3 +177,26 @@ test("riwayat menampilkan alur Feedback → Review beserta ulasan asal", async (
   await expect(page.getByRole("region", { name: "Pull Request" })).toContainText("Ready for Merge");
   await expect(page.getByRole("region", { name: "Feedback asal" })).toContainText("Notifikasi tidak pernah masuk.");
 });
+
+test("riwayat membedakan snapshot lama, merger dan penyesuaian prioritas terakhir", async ({ page }) => {
+  await mockApi(page, USERS.maintenance, ({ method, path }) => {
+    if (method === "GET" && path === "/maintenance-cases/10/history") {
+      return { body: { data: {
+        case: { case_id: 10, judul_issue: "History fixture", status_validasi: "Valid", severity: "High", kategori: "defect" },
+        timeline: [
+          { type: "backlog_created", occurred_at: "2026-11-11T09:00:00+00:00", actor: null, detail: { backlog_id: 1, status: "Ready for Development" } },
+          { type: "push_detected", occurred_at: "2026-11-12T09:00:00+00:00", actor: null, detail: { commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", branch: "maintenance/issue-1", evidence_source: "legacy_snapshot" } },
+          { type: "case_consolidated", occurred_at: "2026-11-12T10:00:00+00:00", actor: null, detail: { source_case_id: 11, target_case_id: 10 } },
+          { type: "case_recurrence_confirmed", occurred_at: "2026-11-13T09:00:00+00:00", actor: null, detail: { source_case_id: 12, target_case_id: 10, new_evidence_count: 2 } },
+          { type: "priority_override_latest", occurred_at: "2026-11-13T10:00:00+00:00", actor: null, detail: { previous_score: 7.27, effective_score: 9.99, analytical_score: 7.27 } },
+          { type: "pull_request_merged", occurred_at: "2026-11-14T10:00:00+00:00", actor: null, detail: { pull_request_id: 1, pull_request_number: 42 } },
+        ],
+        pull_requests: [{ pull_request_id: 1, pull_request_number: 42, review_status: "Merged", ready_for_merge: false, lifecycle_state: "merged", title: "Fixture" }],
+      } } };
+    }
+    if (method === "GET" && path === "/maintenance-cases/10") return { body: { data: { case: {}, reviews: [] } } };
+  });
+  await page.goto("/riwayat/10");
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  for (const text of ["status awal Ready for Development", "snapshot terakhir yang tersimpan", "Konsolidasi case dikonfirmasi", "Recurrence dikonfirmasi", "Penyesuaian prioritas terakhir", "9.99", "Pull Request merged"]) await expect(timeline).toContainText(text);
+});

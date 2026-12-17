@@ -108,8 +108,8 @@ test("list renders pending cases and sends search query", async ({ page }) => {
   await page.getByLabel("Cari Maintenance Case").fill("login");
   await expect(page.getByRole("link", { name: "Notifikasi terlambat" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Login gagal setelah update" })).toBeVisible();
-  // Backend UC02 hanya menerima status/page/per_page; pencarian disaring di sisi klien.
-  expect(state.queries.every(query => !query.has("search"))).toBe(true);
+  // Search is applied before pagination by the backend.
+  expect(state.queries.some(query => query.get("search") === "login")).toBe(true);
 });
 
 test("Ya shows confirmation, submits once, and shows backlog", async ({ page }) => {
@@ -255,4 +255,14 @@ test("menu titik tiga di daftar case: View Details dan Riwayat", async ({ page }
   await page.getByRole("button", { name: "Aksi CASE-0101" }).click();
   await page.getByRole("menuitem", { name: "View Details" }).click();
   await expect(page).toHaveURL(/\/maintenance-case\/101$/);
+});
+
+test("case list keeps distinct two-decimal priority scores", async ({ page }) => {
+  const state = setup();
+  state.cases[0].priority_score = 9.99;
+  state.cases[1].priority_score = 9.96;
+  await mockApi(page, USERS.maintenance, state.handler);
+  await page.goto("/maintenance-case");
+  await expect(page.getByRole("row").filter({ hasText: "Login gagal setelah update" }).getByText("9.99/10", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Notifikasi terlambat" }).getByText("9.96/10", { exact: true })).toBeVisible();
 });

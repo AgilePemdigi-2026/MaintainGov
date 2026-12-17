@@ -175,7 +175,7 @@ function IssueDetail() {
                 <InfoRow label="Modul">{issue.modul}</InfoRow>
                 <InfoRow label="Fitur">{issue.fitur}</InfoRow>
                 <InfoRow label="Severity"><SeverityBadge severity={issue.severity} /></InfoRow>
-                <InfoRow label="Priority">{priorityLabel(issue.priority_score)} ({Number(issue.priority_score).toFixed(1)})</InfoRow>
+                <InfoRow label="Priority">{priorityLabel(issue.priority_score)} ({Number(issue.priority_score).toFixed(2)})</InfoRow>
                 <InfoRow label="Ringkasan">{issue.ringkasan_masalah}</InfoRow>
               </dl>
             </div>

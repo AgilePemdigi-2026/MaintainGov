@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Maintenance\MaintenanceListFilters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,9 @@ class MaintenanceBacklogController extends Controller
             'status' => 'sometimes|nullable|in:Ready for Development,Sedang Dikerjakan,Ready for Pull Request,Ready for Merge,Selesai',
             'page' => 'sometimes|integer|min:1',
             'per_page' => 'sometimes|integer|min:1|max:100',
+            'search' => 'sometimes|nullable|string|max:200',
+            'modul' => 'sometimes|nullable|string|max:100',
+            'severity' => 'sometimes|nullable|string|max:20',
         ]);
         if ($validator->fails()) {
             return response()->json([
@@ -45,6 +49,8 @@ class MaintenanceBacklogController extends Controller
         if ($request->filled('status')) {
             $query->where('mb.status', $request->string('status'));
         }
+        $modules = MaintenanceListFilters::options($query, 'mc.modul');
+        MaintenanceListFilters::apply($query, $request->input('search'), null, $request->input('modul'), $request->input('severity'), true);
         $page = $query->paginate($request->integer('per_page', 25));
 
         return response()->json([
@@ -52,6 +58,7 @@ class MaintenanceBacklogController extends Controller
             'data' => $page->items(), 'meta' => [
                 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(),
                 'per_page' => $page->perPage(), 'total' => $page->total(),
+                'modules' => $modules,
             ],
         ]);
     }

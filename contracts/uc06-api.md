@@ -313,3 +313,11 @@ Batas yang perlu dikomunikasikan di UI: `sync_status` selain `synced` berarti ke
 - Live GitHub smoke untuk review BLOCKED (token belum tersedia) — tidak ada klaim PASS live.
 - Sinkronisasi `merged` (FR-UC06-16) belum diimplementasikan; kontraknya menyusul bersama webhook PR.
 - Route mock `/developer/github-mock/*` tidak menyediakan stub UC06; frontend memakai endpoint nyata ini untuk QA alur review.
+
+## 7. History evidence extension (Package A)
+
+- `backlog_created.detail.status` is the initial status `Ready for Development` derived from the creation rule, not the mutable current status; `status_basis` identifies that derivation.
+- `maintenance_push_evidence` stores one distinct verified SHA per backlog under its existing row lock, with branch, evidence time, recording time and source. The previous legacy snapshot is preserved before replacement when available. Repeated verification does not add another row. This is not a complete log of all GitHub push deliveries. The timestamp may represent commit time for manual verification; missing historical pushes cannot be recovered.
+- `push_detected.detail.evidence_source` distinguishes `verified` and `legacy_snapshot`; old rows are read without creating evidence. Push actor is unknown when not independently persisted.
+- `pull_request_merged` appears only when lifecycle is merged and persisted `merged_at` exists. Closed-unmerged does not imply completion.
+- `case_consolidated`, `case_recurrence_confirmed` use stored source/target and confirmation metadata; `priority_override_latest` uses last stored override only. Review sync status is the latest stored value. This is a hybrid history projection, not an append-only audit log of all transitions, and not a claim of perfect historical reconstruction.

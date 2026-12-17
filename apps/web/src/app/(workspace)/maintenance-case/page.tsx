@@ -45,7 +45,7 @@ function CaseList() {
       .then(data => {
         if (!active) return;
         setResult(data);
-        setCategories(prev => Array.from(new Set([...prev, ...data.data.map(item => item.kategori).filter(Boolean)])));
+        setCategories(prev => data.meta.categories ?? Array.from(new Set([...prev, ...data.data.map(item => item.kategori).filter(Boolean)])));
       })
       .catch(err => { if (active) setError(handleError(err, "Daftar Maintenance Case tidak dapat dimuat.")); })
       .finally(() => { if (active) setLoading(false); });

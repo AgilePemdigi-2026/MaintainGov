@@ -498,14 +498,8 @@ export const liveApi: Sprint2Api = {
   me: async () => (await apiFetch<{ data: AuthUser }>("/auth/me")).data,
   logout: async () => { await apiFetch("/auth/logout", { method: "POST" }); },
   // Backend UC02 hanya memfilter status + paginasi; search/kategori/severity disaring di halaman yang dimuat.
-  listCases: async ({ search, kategori, severity, ...query } = {}) => {
-    const page = await apiFetch<Paged<MaintenanceCase>>(`/maintenance-cases${qs(query)}`);
-    const data = page.data
-      .filter(item => includesText(`${item.judul_issue} ${item.modul} ${item.case_id}`, search))
-      .filter(item => !kategori || item.kategori.toLowerCase() === kategori.toLowerCase())
-      .filter(item => !severity || String(item.severity).toLowerCase() === severity.toLowerCase());
-    return { ...page, data };
-  },
+  listCases: async (query = {}) =>
+    apiFetch<Paged<MaintenanceCase>>(`/maintenance-cases${qs(query)}`),
   getCase: async id => {
     const { data } = await apiFetch<{ data: { case: MaintenanceCase; reviews: MaintenanceCaseDetail["reviews"] } }>(`/maintenance-cases/${id}`);
     return { ...data.case, reviews: data.reviews };
@@ -514,16 +508,10 @@ export const liveApi: Sprint2Api = {
     (await apiFetch<{ data: CaseValidationResult }>(`/maintenance-cases/${id}/validate`, {
       method: "POST", ...json({ keputusan: decision === "Valid" ? "Ya" : "Tidak" }),
     })).data,
-  // UC03: path backend singular. Filter search/modul/severity belum didukung backend,
-  // jadi disaring pada halaman yang dimuat tanpa mengubah query status/paginasi.
-  listBacklogs: async ({ search, modul, severity, ...query } = {}) => {
+  // UC03: filter on the server before pagination, including the History list.
+  listBacklogs: async (query = {}) => {
     const page = await apiFetch<BackendPage<BackendBacklogRow>>(`/maintenance-backlog${qs(query)}`);
-    const data = page.data
-      .map(mapBacklog)
-      .filter(item => includesText(`${item.judul} ${item.modul} ${item.backlog_id} ${item.case_id}`, search))
-      .filter(item => !modul || item.modul.toLowerCase() === modul.toLowerCase())
-      .filter(item => !severity || String(item.severity).toLowerCase() === severity.toLowerCase());
-    return { ...page, data };
+    return { ...page, data: page.data.map(mapBacklog) };
   },
   getBacklog: fetchBacklog,
   updateBacklog: async (id, input) => {
@@ -542,14 +530,9 @@ export const liveApi: Sprint2Api = {
     return fetchBacklog(id);
   },
   // UC04: daftar/detail issue Developer memakai namespace khusus Developer.
-  listIssues: async ({ search, modul, severity, ...query } = {}) => {
+  listIssues: async (query = {}) => {
     const page = await apiFetch<BackendPage<BackendIssueRow>>(`/developer/maintenance-issues${qs(query)}`);
-    const data = page.data
-      .map(mapIssue)
-      .filter(item => includesText(`${item.judul} ${item.modul} ${item.backlog_id} ${item.case_id}`, search))
-      .filter(item => !modul || item.modul.toLowerCase() === modul.toLowerCase())
-      .filter(item => !severity || String(item.severity).toLowerCase() === severity.toLowerCase());
-    return { ...page, data };
+    return { ...page, data: page.data.map(mapIssue) };
   },
   getIssue: fetchIssue,
   claimBacklog: async id => {

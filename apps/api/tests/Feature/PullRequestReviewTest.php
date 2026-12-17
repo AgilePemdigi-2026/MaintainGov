@@ -611,6 +611,56 @@ class PullRequestReviewTest extends Uc04Uc05TestCase
 
         $this->assertSame('Approved', $response->json('data.pull_requests.0.review_status'));
         $this->assertTrue($response->json('data.pull_requests.0.ready_for_merge'));
+        $this->assertSame(MaintenanceBacklog::STATUS_READY_DEVELOPMENT, $timeline->firstWhere('type', 'backlog_created')['detail']['status']);
+        $this->assertSame('legacy_snapshot', $timeline->firstWhere('type', 'push_detected')['detail']['evidence_source']);
+        $this->assertDatabaseCount('maintenance_push_evidence', 0); // read does not invent a ledger record
+        DB::table('pull_request')->where('pull_request_id', $prId)->update(['lifecycle_state' => 'closed']);
+        $closed = $this->getJson('/api/v1/maintenance-cases/'.$caseId.'/history')->assertOk();
+        $this->assertFalse(collect($closed->json('data.timeline'))->contains('type', 'pull_request_merged'));
+        DB::table('pull_request')->where('pull_request_id', $prId)->update([
+            'lifecycle_state' => 'merged', 'merged_at' => '2026-11-14 10:00:00',
+        ]);
+        $merged = $this->getJson('/api/v1/maintenance-cases/'.$caseId.'/history')->assertOk();
+        $mergeEvents = collect($merged->json('data.timeline'))->where('type', 'pull_request_merged')->values();
+        $this->assertCount(1, $mergeEvents);
+        $this->assertSame('2026-11-14T10:00:00+00:00', $mergeEvents[0]['occurred_at']);
+        $this->assertSame($prId, $mergeEvents[0]['detail']['pull_request_id']);
+    }
+
+    public function test_history_exposes_confirmed_links_and_latest_override_without_inventing_events(): void
+    {
+        $actor = $this->maintenance();
+        $target = $this->createIssue();
+        $source = $this->createIssue();
+        $recurrence = $this->createIssue();
+        DB::table('maintenance_case_link')->insert([
+            'source_case_id' => $source['case_id'], 'target_case_id' => $target['case_id'],
+            'confirmed_by' => $actor->user_id, 'confirmed_at' => '2026-11-12 10:00:00',
+        ]);
+        DB::table('maintenance_case_recurrence')->insert([
+            'source_case_id' => $recurrence['case_id'], 'target_case_id' => $target['case_id'],
+            'confirmed_by' => $actor->user_id, 'confirmed_at' => '2026-11-13 10:00:00',
+            'reference_at' => '2026-11-12 11:00:00', 'new_evidence_count' => 2, 'evidence_token' => str_repeat('a', 64),
+        ]);
+        DB::table('maintenance_case')->where('case_id', $target['case_id'])->update([
+            'priority_score' => 9.99, 'analytical_priority_score' => 7.27,
+            'priority_override_previous_score' => 7.27, 'priority_override_by' => $actor->user_id,
+            'priority_override_at' => '2026-11-12 12:00:00',
+        ]);
+        $this->actingAs($actor);
+        $timeline = function (int $id) {
+            return collect($this->getJson('/api/v1/maintenance-cases/'.$id.'/history')->assertOk()->json('data.timeline'));
+        };
+        $events = $timeline($target['case_id']);
+        $this->assertSame($source['case_id'], $events->firstWhere('type', 'case_consolidated')['detail']['source_case_id']);
+        $this->assertSame($target['case_id'], $timeline($source['case_id'])->firstWhere('type', 'case_consolidated')['detail']['target_case_id']);
+        $this->assertSame(2, $events->firstWhere('type', 'case_recurrence_confirmed')['detail']['new_evidence_count']);
+        $this->assertSame($target['case_id'], $timeline($recurrence['case_id'])->firstWhere('type', 'case_recurrence_confirmed')['detail']['target_case_id']);
+        $override = $events->firstWhere('type', 'priority_override_latest');
+        $this->assertSame($actor->user_id, $override['actor']['user_id']);
+        $this->assertEquals(9.99, $override['detail']['effective_score']);
+        $this->assertEquals(7.27, $override['detail']['previous_score']);
+        $this->assertDatabaseCount('maintenance_push_evidence', 0);
     }
 
     public function test_history_of_a_pending_case_only_contains_the_creation_event(): void

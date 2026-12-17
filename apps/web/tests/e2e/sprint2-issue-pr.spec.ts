@@ -256,3 +256,35 @@ test("mobile 375x812 shows the issue list heading", async ({ page }) => {
   await page.goto("/maintenance-issue");
   await expect(page.getByRole("heading", { name: "Maintenance Issue", exact: true })).toBeVisible();
 });
+
+// Effective priority is stored at two decimals. Do not collapse near-maximum
+// values into an apparent 10/10 or hide terminal lifecycle filters.
+test("effective score precision and terminal status filters are preserved", async ({ page }) => {
+  const queries: string[] = [];
+  await mockApi(page, USERS.developer, ({ method, path, query }) => {
+    if (method === "GET" && path === "/developer/maintenance-issues") {
+      const status = query.get("status") ?? "";
+      queries.push(status);
+      if (status === "Ready for Merge") return { body: paged([issue({ backlog_id: 8, case_id: 193, judul: "Awaiting merge fixture", status, priority_score: 9.96 })]) };
+      if (status === "Selesai") return { body: paged([issue({ backlog_id: 9, case_id: 194, judul: "Completed fixture", status, priority_score: 9.99 })]) };
+      return { body: paged([
+        issue({ severity: "Medium", priority_score: 9.99 }),
+        issue({ backlog_id: 8, case_id: 193, judul: "Other issue fixture", priority_score: 9.96 }),
+      ]) };
+    }
+    if (method === "GET" && path === "/developer/maintenance-issues/7") return { body: { data: issue({ severity: "Medium", priority_score: 9.99 }) } };
+  });
+  await page.goto("/maintenance-issue");
+  const top = page.getByRole("row").filter({ hasText: "Login gagal setelah update" });
+  await expect(top.getByText("9.99/10", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Other issue fixture" }).getByText("9.96/10", { exact: true })).toBeVisible();
+  await page.getByLabel("Status", { exact: true }).selectOption("Ready for Merge");
+  await expect(page.getByRole("link", { name: "Awaiting merge fixture" })).toBeVisible();
+  await expect(page.getByText("Ready for merge", { exact: true })).toBeVisible();
+  await page.getByLabel("Status", { exact: true }).selectOption("Selesai");
+  await expect(page.getByRole("link", { name: "Completed fixture" })).toBeVisible();
+  expect(queries).toContain("Ready for Merge");
+  expect(queries).toContain("Selesai");
+  await page.goto("/maintenance-issue/7");
+  await expect(page.getByText("High (9.99)", { exact: true })).toBeVisible();
+});

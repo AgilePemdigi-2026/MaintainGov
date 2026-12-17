@@ -59,6 +59,35 @@ class PushVerificationTest extends Uc04Uc05TestCase
             && str_ends_with($request->url(), '/commits/'.self::SOURCE_SHA));
     }
 
+    public function test_history_retains_distinct_verified_heads_and_deduplicates_retries(): void
+    {
+        $developer = $this->developer();
+        $issue = $this->assignedIssue($developer);
+        $base = 'https://api.github.test/repos/'.self::OWNER.'/'.self::REPO;
+        $head = self::SOURCE_SHA;
+        Http::fake(function ($request) use ($base, &$head) {
+            if ($request->url() === $base.'/branches/'.rawurlencode(self::SOURCE_BRANCH)) {
+                return Http::response($this->branchPayload(self::SOURCE_BRANCH, $head));
+            }
+            if ($request->url() === $base.'/commits/'.$head) {
+                return Http::response($this->commitPayload($head, $head === self::SOURCE_SHA ? '2026-11-04T09:30:00Z' : '2026-11-04T11:30:00Z'));
+            }
+            throw new \RuntimeException('Unexpected GitHub request');
+        });
+        $path = '/api/v1/maintenance-backlogs/'.$issue['backlog_id'].'/push-verifications';
+        $this->actingAs($developer)->postJson($path, ['commit_sha' => $head])->assertOk();
+        $head = self::OTHER_SHA;
+        $this->postJson($path, ['commit_sha' => $head])->assertOk();
+        $this->postJson($path, ['commit_sha' => $head])->assertOk();
+        $this->assertDatabaseCount('maintenance_push_evidence', 2);
+        $history = $this->getJson('/api/v1/maintenance-cases/'.$issue['case_id'].'/history')->assertOk();
+        $events = collect($history->json('data.timeline'));
+        $this->assertSame([self::SOURCE_SHA, self::OTHER_SHA], $events->where('type', 'push_detected')->pluck('detail.commit')->values()->all());
+        $this->assertSame(['verified', 'verified'], $events->where('type', 'push_detected')->pluck('detail.evidence_source')->values()->all());
+        $this->assertSame(MaintenanceBacklog::STATUS_READY_DEVELOPMENT, $events->firstWhere('type', 'backlog_created')['detail']['status']);
+        $this->assertDatabaseHas('maintenance_backlog', ['backlog_id' => $issue['backlog_id'], 'last_push_sha' => self::OTHER_SHA]);
+    }
+
     public function test_manual_verification_can_verify_the_current_head_without_expected_sha(): void
     {
         $developer = $this->developer();

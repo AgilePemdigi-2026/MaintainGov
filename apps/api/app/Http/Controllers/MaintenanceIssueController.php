@@ -26,6 +26,9 @@ class MaintenanceIssueController extends Controller
             perPage: (int) ($request->validated('per_page') ?? 25),
             page: (int) ($request->validated('page') ?? 1),
             userId: (int) $request->user()->user_id,
+            search: $request->validated('search'),
+            module: $request->validated('modul'),
+            severity: $request->validated('severity'),
         );
 
         return response()->json([
